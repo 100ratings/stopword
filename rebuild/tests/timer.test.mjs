@@ -51,3 +51,28 @@ test("formata centésimos, minutos e tempos longos", () => {
   assert.equal(formatTime(60555).full,"01:00,55");
   assert.equal(formatTime(7200123).full,"120:00,12");
 });
+
+test("três estados: pronto não tem volta, contando e parado exibem a volta atual", () => {
+  let time = 1000;
+  const timer = createTimer(null, {now: () => time});
+  assert.deepEqual(timer.lapRows(), []);
+  assert.equal(timer.currentLap(), null);
+  timer.start();
+  assert.deepEqual(timer.lapRows(), [{number:1,duration:0,current:true}]);
+  time += 4050;
+  assert.equal(formatTime(timer.currentLap()).full, "00:04,05");
+  timer.pause();
+  time += 2000;
+  assert.deepEqual(timer.lapRows(), [{number:1,duration:4050,current:true}]);
+  timer.start();
+  time += 100;
+  timer.lap();
+  time += 200;
+  assert.deepEqual(timer.lapRows(), [
+    {number:2,duration:200,current:true},
+    {number:1,duration:4150,current:false}
+  ]);
+  timer.pause();
+  timer.reset();
+  assert.deepEqual(timer.lapRows(), []);
+});

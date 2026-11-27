@@ -1,8 +1,10 @@
 # Stopword Base (rebuild)
 
 Nova estrutura independente em `/rebuild/`. O app original na raiz continua intacto.
-Esta primeira versão é uma base funcional de cronômetro, não uma migração dos
-recursos especiais do Stopword. A interface é própria e provisória.
+A versão 0.1.1 apresenta o cronômetro em uma interface própria, com fundo escuro,
+dígitos grandes, estados pronto/contando/parado, volta atual e navegação entre
+cronômetro e configurações. Os recursos especiais do Stopword ainda não foram
+migrados.
 
 ## Arquivos
 

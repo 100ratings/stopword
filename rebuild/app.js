@@ -1,7 +1,7 @@
-import {createUpdater} from "./updates.js?v=0.1.0";
-import {createTimer, formatTime} from "./timer.js?v=0.1.0";
+import {createUpdater} from "./updates.js?v=0.1.1";
+import {createTimer, formatTime} from "./timer.js?v=0.1.1";
 
-const VERSION = "0.1.0";
+const VERSION = "0.1.1";
 // Never read, overwrite, or delete any keys from the original Stopword.
 const STORAGE_KEY = "stopword.rebuild.timer.v1";
 const $ = id => document.getElementById(id);
@@ -18,10 +18,15 @@ function saveTimer(state) {
 const timer = createTimer(loadTimer(), {onSave: saveTimer});
 let frame = 0, settingsOpen = false;
 
-function paintTime() {
-  const t = formatTime(timer.elapsed());
+function paintTime(elapsed = timer.elapsed()) {
+  const t = formatTime(elapsed);
   $("timeMain").textContent = t.main;
   $("timeFraction").textContent = t.fraction;
+  // Longer minute counts must stay within the available screen width.
+  const display = $("timeMain").parentElement;
+  display.style.setProperty("--time-scale", String(Math.min(1, 8 / t.full.length)));
+  const current = $("currentLapTime");
+  if (current) current.textContent = formatTime(timer.currentLap(elapsed) ?? 0).full;
 }
 function tick() {
   frame = 0;
@@ -31,25 +36,31 @@ function tick() {
 function renderClock() {
   cancelAnimationFrame(frame);
   frame = 0;
-  paintTime();
   const running = timer.running();
   const elapsed = timer.elapsed();
-  $("startBtn").textContent = running ? "Pausar" : elapsed > 0 ? "Continuar" : "Iniciar";
+  const rows = timer.lapRows(elapsed);
+  const ready = !running && rows.length === 0;
+  $("startBtn").textContent = running ? "Parar" : "Iniciar";
   $("startBtn").classList.toggle("running", running);
-  $("lapBtn").textContent = running ? "Volta" : "Zerar";
-  $("lapBtn").disabled = !running && elapsed === 0 && timer.snapshot().laps.length === 0;
-  $("timerStatus").textContent = running ? "Em andamento" : elapsed > 0 ? "Pausado" : "Pronto";
-  const laps = timer.snapshot().laps;
-  $("lapCount").textContent = String(laps.length);
-  $("emptyLaps").hidden = laps.length !== 0;
-  $("lapList").replaceChildren(...laps.map((duration, i) => {
+  $("lapBtn").textContent = running || ready ? "Volta" : "Zerar";
+  $("lapBtn").disabled = ready;
+  $("timerStatus").textContent = running ? "Em andamento" : ready ? "Pronto" : "Pausado";
+  $("timerStatus").dataset.state = running ? "running" : ready ? "ready" : "paused";
+  $("lapCount").textContent = String(rows.length);
+  $("lapsHeading").hidden = ready;
+  $("lapList").replaceChildren(...rows.map(row => {
     const li = document.createElement("li");
     const name = document.createElement("span"), value = document.createElement("span");
-    name.textContent = "Volta " + (i + 1);
-    value.textContent = formatTime(duration).full;
+    name.textContent = "Volta " + row.number;
+    value.textContent = formatTime(row.duration).full;
+    if (row.current) {
+      li.classList.add("current-lap");
+      value.id = "currentLapTime";
+    }
     li.append(name, value);
     return li;
-  }).reverse());
+  }));
+  paintTime(elapsed);
   if (running && !settingsOpen) frame = requestAnimationFrame(tick);
 }
 
@@ -101,8 +112,8 @@ function showSettings(open) {
   settingsOpen = open;
   $("clockScreen").hidden = open;
   $("settingsScreen").hidden = !open;
-  $("settingsBtn").hidden = open;
-  $("settingsBtn").setAttribute("aria-expanded", String(open));
+  (open ? $("clockNav") : $("settingsBtn")).removeAttribute("aria-current");
+  (open ? $("settingsBtn") : $("clockNav")).setAttribute("aria-current", "page");
   $("backBtn").hidden = !open;
   $("pageTitle").textContent = open ? "Configurações" : "Stopword";
   window.scrollTo(0, 0);
@@ -113,12 +124,13 @@ function showSettings(open) {
     $("backBtn").focus({preventScroll: true});
   } else {
     renderClock();
-    $("settingsBtn").focus({preventScroll: true});
+    $("clockNav").focus({preventScroll: true});
   }
 }
 
 function init() {
   $("settingsBtn").addEventListener("click", () => showSettings(true));
+  $("clockNav").addEventListener("click", () => showSettings(false));
   $("backBtn").addEventListener("click", () => showSettings(false));
   $("startBtn").addEventListener("click", () => {
     if (timer.running()) timer.pause(); else timer.start();

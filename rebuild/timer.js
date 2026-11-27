@@ -10,9 +10,19 @@ export function normalizeState(raw) {
 
 export function createTimer(initial, {now = Date.now, onSave = () => {}} = {}) {
   const state = normalizeState(initial);
+  let completedTime = state.laps.reduce((sum, duration) => sum + duration, 0);
   const running = () => state.startedAt !== null;
   const elapsed = () => state.elapsed + (running() ? Math.max(0, now() - state.startedAt) : 0);
   const snapshot = () => ({elapsed: state.elapsed, startedAt: state.startedAt, laps: [...state.laps]});
+  const currentLap = (total = elapsed()) => running() || total > 0 || state.laps.length > 0
+    ? Math.max(0, total - completedTime)
+    : null;
+  const lapRows = (total = elapsed()) => {
+    const rows = state.laps.map((duration, i) => ({number: i + 1, duration, current: false})).reverse();
+    const current = currentLap(total);
+    if (current !== null) rows.unshift({number: state.laps.length + 1, duration: current, current: true});
+    return rows;
+  };
   const save = () => onSave(snapshot());
 
   function start() {
@@ -32,8 +42,9 @@ export function createTimer(initial, {now = Date.now, onSave = () => {}} = {}) {
 
   function lap() {
     if (!running()) return false;
-    const total = state.laps.reduce((sum, value) => sum + value, 0);
-    state.laps.push(Math.max(0, elapsed() - total));
+    const duration = currentLap();
+    state.laps.push(duration);
+    completedTime += duration;
     save();
     return true;
   }
@@ -42,11 +53,12 @@ export function createTimer(initial, {now = Date.now, onSave = () => {}} = {}) {
     if (running()) return false;
     state.elapsed = 0;
     state.laps = [];
+    completedTime = 0;
     save();
     return true;
   }
 
-  return {running, elapsed, snapshot, start, pause, lap, reset};
+  return {running, elapsed, currentLap, lapRows, snapshot, start, pause, lap, reset};
 }
 
 export function formatTime(value) {
