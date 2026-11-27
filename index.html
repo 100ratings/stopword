@@ -5,11 +5,11 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Relógio">
-<link rel="manifest" href="stopword.webmanifest?v=2.0.1">
-<link rel="icon" type="image/x-icon" href="favicon.ico?v=2.0.1">
-<link rel="icon" type="image/png" sizes="16x16" href="favicon-16x16.png?v=2.0.1">
-<link rel="icon" type="image/png" sizes="32x32" href="favicon-32x32.png?v=2.0.1">
-<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=2.0.1">
+<link rel="manifest" href="stopword.webmanifest?v=2.0.2">
+<link rel="icon" type="image/x-icon" href="favicon.ico?v=2.0.2">
+<link rel="icon" type="image/png" sizes="16x16" href="favicon-16x16.png?v=2.0.2">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32x32.png?v=2.0.2">
+<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=2.0.2">
 <title>Relógio</title>
 <style>
 :root{
@@ -26,8 +26,15 @@
 }
 *{ box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
 html,body{ margin:0; padding:0; width:100%; height:100%; background:#000; overflow:hidden; overscroll-behavior:none;
-  font-family:var(--sf); color:#fff; -webkit-font-smoothing:antialiased; -webkit-user-select:none; user-select:none; }
-#device{ position:fixed; inset:0; overflow:hidden; background:#000; }
+  font-family:var(--sf); color:#fff; color-scheme:dark; -webkit-font-smoothing:antialiased; -webkit-user-select:none; user-select:none; }
+body{ position:relative; }
+/* Use the actual standalone viewport rather than a fixed-position layer. */
+@supports (height:100dvh){
+  @media (display-mode:standalone), (display-mode:fullscreen){
+    html,body{ height:100dvh; }
+  }
+}
+#device{ position:absolute; inset:0; overflow:hidden; background:#000; }
 
 /* ---------- entry (main menu) ---------- */
 #entry{ position:absolute; inset:0; z-index:20; display:flex; flex-direction:column; background:#000; }
@@ -160,25 +167,101 @@ html,body{ margin:0; padding:0; width:100%; height:100%; background:#000; overfl
 .cl-tab-s.sel svg{ stroke:#fff; }
 
 
-/* Latest iOS skin: floating glass tab bar with an orange selected pill */
-#device.ios-latest #cl-tabs{
-  left:calc(18px + var(--safe-left)); right:calc(18px + var(--safe-right)); bottom:calc(env(safe-area-inset-bottom) + 8px + var(--nav-y,0px));
-  height:64px; padding-bottom:0; border-top:none; border-radius:34px; align-items:stretch;
-  background:rgba(30,30,32,.72); -webkit-backdrop-filter:blur(30px) saturate(1.7); backdrop-filter:blur(30px) saturate(1.7);
-  border:0.5px solid rgba(255,255,255,.10);
-  box-shadow:0 16px 36px rgba(0,0,0,.55), inset 0 .5px 0 rgba(255,255,255,.06);
+/* Stopword's modern glass skin: original cool-toned controls and an adaptive dock. */
+#device.ios-latest{
+  --latest-control-size:clamp(62px, 19vw, 84px);
+  --latest-controls-top:44%;
+  --latest-row-top:calc(var(--latest-controls-top) + var(--clock-y) + var(--latest-control-size) + 20px);
+  --latest-nav-height:clamp(58px, 16vw, 72px);
+  --latest-nav-bottom:calc(var(--safe-bottom) + 10px + var(--nav-y,0px));
+  --latest-accent:#a7d9ff;
 }
-#device.ios-latest #cl-tabs .cl-tab{ color:#f2f2f7; margin:8px 6px; border-radius:22px; }
-#device.ios-latest #cl-tabs .cl-tab svg.fill .hand{ stroke:#1c1c1e; }
-#device.ios-latest #cl-tabs .cl-tab.sel{ background:rgba(120,120,128,.30); color:#ff9f0a; }
+#device.ios-latest #clockscreen{
+  background:radial-gradient(ellipse 85% 34% at 50% 100%, rgba(26,44,63,.48), transparent 100%), #000;
+}
+#device.ios-latest #cl-time{
+  top:calc(21% + var(--clock-y)); font-weight:200; letter-spacing:-.025em; color:#f6f8fb;
+}
+#device.ios-latest #cl-time em{ font-weight:200; letter-spacing:-.025em; }
+#device.ios-latest #cl-controls{ top:calc(var(--latest-controls-top) + var(--clock-y));
+  padding:0 calc(20px + var(--safe-right)) 0 calc(20px + var(--safe-left)); }
+#device.ios-latest .cl-btn{
+  width:var(--latest-control-size); height:var(--latest-control-size); max-width:none; border-radius:24px;
+  font-size:clamp(15px,4vw,18px); font-weight:500; letter-spacing:-.02em;
+  background:linear-gradient(160deg,#30363d,#1d2127); border:1px solid rgba(207,228,250,.12);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.08); color:#eaf0f6;
+}
+#device.ios-latest .cl-btn.dim{ color:#8b929b; }
+#device.ios-latest .cl-btn.go{
+  background:linear-gradient(160deg,#17352c,#0d201b); border-color:rgba(96,219,163,.23); color:#77e0aa;
+}
+#device.ios-latest .cl-btn.stop{
+  background:linear-gradient(160deg,#41272b,#28191c); border-color:rgba(255,143,145,.25); color:#ff9b9d;
+}
+#device.ios-latest .cl-btn:active{ filter:brightness(1.13); transform:scale(.97); }
+#device.ios-latest #cl-dots{ gap:7px; }
+#device.ios-latest #cl-dots i{ width:6px; height:6px; background:#434c57; }
+#device.ios-latest #cl-dots i.on{ width:15px; border-radius:4px; background:var(--latest-accent); }
+#device.ios-latest #cl-rule{
+  top:var(--latest-row-top); left:calc(20px + var(--safe-left)); right:calc(20px + var(--safe-right)); background:#303740;
+}
+#device.ios-latest #cl-laps{
+  top:calc(var(--latest-row-top) + 1px); bottom:max(0px,calc(var(--latest-nav-bottom) + var(--latest-nav-height) + 12px));
+  left:calc(20px + var(--safe-left)); right:calc(20px + var(--safe-right)); scrollbar-width:none;
+}
+#device.ios-latest #cl-laps::-webkit-scrollbar{ display:none; }
+#device.ios-latest .cl-lap{
+  min-height:44px; align-items:center; gap:12px; padding:10px 4px; font-size:clamp(15px,4.1vw,17px);
+  border-bottom:1px solid #262e36;
+}
+#device.ios-latest .cl-lap span:first-child{ color:#a9b3bf; }
+#device.ios-latest .cl-lap span:last-child{ font-weight:500; color:#f2f5f8; }
+#device.ios-latest .cl-lap.fast span{ color:#30d158; }
+#device.ios-latest .cl-lap.slow span{ color:#ff453a; }
+#device.ios-latest #cl-tabs{
+  left:calc(14px + var(--safe-left)); right:calc(14px + var(--safe-right)); bottom:var(--latest-nav-bottom);
+  height:var(--latest-nav-height); padding:5px; gap:3px; border-radius:24px; align-items:stretch;
+  background:linear-gradient(160deg,rgba(51,62,76,.71),rgba(22,29,39,.84));
+  -webkit-backdrop-filter:blur(18px) saturate(1.35); backdrop-filter:blur(18px) saturate(1.35);
+  border:1px solid rgba(199,221,244,.18);
+  box-shadow:0 8px 24px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.10);
+}
+#device.ios-latest #cl-tabs .cl-tab{
+  position:relative; min-width:0; color:#c3cbd6; margin:0; padding:4px 2px 5px; gap:3px; border-radius:18px;
+}
+#device.ios-latest #cl-tabs .cl-tab svg{ width:24px; height:24px; stroke-width:1.7; flex:0 0 auto; }
+#device.ios-latest #cl-tabs .cl-tab span{
+  max-width:100%; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
+  font-size:clamp(9px,2.55vw,11px); font-weight:500; line-height:1.2; letter-spacing:0;
+}
+#device.ios-latest #cl-tabs .cl-tab svg.fill .hand{ stroke:#1c2d3c; }
+#device.ios-latest #cl-tabs .cl-tab.sel{
+  color:var(--latest-accent); background:linear-gradient(155deg,rgba(116,173,220,.20),rgba(77,119,161,.10));
+  box-shadow:inset 0 0 0 1px rgba(167,217,255,.24);
+}
+#device.ios-latest #cl-tabs .cl-tab.sel::after{
+  content:""; position:absolute; left:35%; right:35%; bottom:2px; height:2px; border-radius:2px; background:var(--latest-accent);
+}
+@media (max-height:610px){
+  #device.ios-latest{ --latest-control-size:clamp(52px, 14vh, 66px); --latest-controls-top:38%; }
+  #device.ios-latest #cl-time{ top:calc(17% + var(--clock-y)); }
+}
 
 /* ---------- settings ---------- */
 #settings{ position:absolute; inset:0; z-index:40; background:#000; overflow-y:auto; -webkit-overflow-scrolling:touch;
-  display:none; padding:calc(var(--safe-top) + 8px) var(--safe-right) calc(60px + var(--safe-bottom)) var(--safe-left); }
+  display:none; padding:0 var(--safe-right) calc(60px + var(--safe-bottom)) var(--safe-left);
+  overscroll-behavior:contain; scroll-padding-top:calc(var(--safe-top) + 64px); }
 #settings.show{ display:block; }
-.set-top{ display:flex; align-items:center; padding:6px 16px 14px; }
-.set-top h2{ font-size:22px; font-weight:700; margin:0; flex:1; }
-.set-done{ color:var(--silver); font-size:17px; font-weight:600; cursor:pointer; }
+/* The safe area is part of the sticky glass header, not a separate black spacer. */
+.set-top{ position:sticky; top:0; z-index:2; display:flex; align-items:center;
+  min-height:calc(var(--safe-top) + 56px); padding:calc(var(--safe-top) + 4px) 16px 5px;
+  background:linear-gradient(180deg,rgba(0,0,0,.62),rgba(18,22,27,.86));
+  -webkit-backdrop-filter:blur(18px) saturate(1.35); backdrop-filter:blur(18px) saturate(1.35);
+  border-bottom:1px solid rgba(255,255,255,.08); }
+.set-top + .grp{ margin-top:14px; }
+.set-top h2{ font-size:22px; font-weight:700; margin:0; flex:1; min-width:0; }
+.set-done{ color:var(--silver); font-size:17px; font-weight:600; cursor:pointer; min-height:44px;
+  display:flex; align-items:center; padding:0 4px; }
 .grp{ margin:0 0 22px; }
 .lbl{ font-size:12px; text-transform:uppercase; letter-spacing:.09em; color:#8a8a8e; margin:0 20px 8px; }
 .card{ background:#1c1c1e; margin:0 12px; border-radius:14px; overflow:hidden; }
@@ -300,10 +383,17 @@ html,body{ margin:0; padding:0; width:100%; height:100%; background:#000; overfl
 .pv.android-black .pv-tabs i:before{ border-color:#c9c9cc; }
 .pv.android-black .pv-tabs i.sel:before{ border-color:#fff; background:rgba(74,74,77,.95); }
 .pv.android-black .pv-b.go{ background:#3a3a5e; color:#bfbff6; }
-.pv.ios-latest .pv-tabs{ left:10px; right:10px; bottom:calc(4px + var(--pv-nav-y,0px)); height:20px; border-radius:12px;
-  background:rgba(40,40,44,.9); border:0.5px solid rgba(255,255,255,.1); box-shadow:inset 0 .5px 0 rgba(255,255,255,.06); }
-.pv.ios-latest .pv-tabs i:before{ border-color:#e2e2e6; }
-.pv.ios-latest .pv-tabs i.sel:before{ border-color:#ff9f0a; background:rgba(120,120,128,.34); }
+.pv.ios-latest{ background:radial-gradient(ellipse 85% 34% at 50% 100%,rgba(26,44,63,.48),transparent 100%),#000; }
+.pv.ios-latest .pv-time{ top:calc(21% + var(--pv-y,0px)); font-size:25px; font-weight:200; letter-spacing:-.025em; }
+.pv.ios-latest .pv-ctrl{ top:calc(44% + var(--pv-y,0px)); padding:0 8px; }
+.pv.ios-latest .pv-b{ border-radius:9px; background:#292f37; color:#a9b3bf; box-shadow:inset 0 0 0 1px rgba(207,228,250,.12); }
+.pv.ios-latest .pv-b.go{ background:#17352c; color:#77e0aa; }
+.pv.ios-latest .pv-tabs{ left:5px; right:5px; bottom:calc(4px + var(--pv-nav-y,0px)); height:24px; border-radius:10px;
+  background:linear-gradient(160deg,#26313d,#161d27); border:0.5px solid rgba(199,221,244,.18); padding:2px; }
+.pv.ios-latest .pv-tabs i{ border-radius:6px; }
+.pv.ios-latest .pv-tabs i:before{ border-color:#c3cbd6; }
+.pv.ios-latest .pv-tabs i.sel{ background:rgba(116,173,220,.20); }
+.pv.ios-latest .pv-tabs i.sel:before{ border-color:#a7d9ff; background:rgba(167,217,255,.16); }
 .pv-cap{ text-align:center; font-size:11px; color:#6b6b70; margin-top:9px; }
 </style>
 </head>
@@ -317,7 +407,7 @@ html,body{ margin:0; padding:0; width:100%; height:100%; background:#000; overfl
       <button id="entry-gear" class="navbtn" aria-label="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3.2"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg></button>
     </div>
     <div class="entry-body">
-      <div class="mark"><img src="images/icon.png?v=2.0.1" alt="Stopword" class="markimg" onerror="this.style.display='none'"></div>
+      <div class="mark"><img src="images/icon.png?v=2.0.2" alt="Stopword" class="markimg" onerror="this.style.display='none'"></div>
       <h1 data-i18n="m_h1">Reveal any word</h1>
       <div class="sub" data-i18n="m_sub">Type a word, hand over an ordinary stopwatch, then stop it whenever you like. The time becomes the word.</div>
       <div class="field">
@@ -379,7 +469,7 @@ html,body{ margin:0; padding:0; width:100%; height:100%; background:#000; overfl
   <div id="install-gate">
     <div class="ig-inner">
       <div class="ig-wm">THE REAL UNDERGROUND</div>
-      <div class="ig-mark"><img src="images/icon.png?v=2.0.1" alt="" onerror="this.style.display='none'" style="display: none;"></div>
+      <div class="ig-mark"><img src="images/icon.png?v=2.0.2" alt="" onerror="this.style.display='none'" style="display: none;"></div>
       <h1 data-i18n="ig_title">Add to Home Screen</h1>
       <p class="ig-lede" data-i18n="ig_lede">Stopword runs full screen from your home screen, with no browser bars to give it away. Install it once, then open it from the icon.</p>
       <ol class="ig-steps" id="ig-ios" style="display: none;">
@@ -401,7 +491,7 @@ html,body{ margin:0; padding:0; width:100%; height:100%; background:#000; overfl
   <div id="about">
     <div class="ab-top"><div class="ab-done" id="ab-done" data-i18n="a_done">Done</div></div>
     <div class="ab-body">
-      <div class="ab-photowrap"><div class="ab-photo noimg" id="ab-photo"><img src="images/headshot.png?v=2.0.1" alt="" onerror="this.style.display='none';document.getElementById('ab-photo').classList.add('noimg')" style="display: none;"></div></div>
+      <div class="ab-photowrap"><div class="ab-photo noimg" id="ab-photo"><img src="images/headshot.png?v=2.0.2" alt="" onerror="this.style.display='none';document.getElementById('ab-photo').classList.add('noimg')" style="display: none;"></div></div>
       <div class="ab-name">JAKE KEANE</div>
       <p class="ab-bio" data-i18n="a_bio">Jake Keane is a mentalist, esoteric researcher, and performance consultant based in the UK. Combining psychological subtle craft, historical occult research, and theatrical storytelling, he consults for creators worldwide while producing original material for performers and inquisitive minds.</p>
       <a class="ab-btn" href="https://youtu.be/-Oa8XUwGOAg" target="_blank" rel="noopener" data-i18n="a_tutorial">PLAY TUTORIAL</a>
@@ -420,7 +510,7 @@ html,body{ margin:0; padding:0; width:100%; height:100%; background:#000; overfl
 "use strict";
 const $ = s => document.querySelector(s);
 const device = $('#device'), R = document.documentElement;
-const VERSION = "2.0.1";
+const VERSION = "2.0.2";
 let remoteVersion = null, updateReloading = false, updateChecking = false, updateStatusKey = 'u_current';
 
 /* ---------------- state ---------------- */
@@ -592,8 +682,10 @@ function clFmt(ms){ const m=Math.floor(ms/60000), s=Math.floor((ms%60000)/1000),
   return [String(m).padStart(2,'0'), String(s).padStart(2,'0'), String(c).padStart(2,'0')]; }
 function clFit(){
   const el=$('#cl-time'), inner=$('#cl-inner'); if(!el||!inner) return;
-  const avail=(device.clientWidth||390)-40;
-  let size=Math.round((device.clientWidth||390)*0.213);
+  const width=device.clientWidth||390;
+  const modern=device.classList.contains('ios-latest');
+  const avail=width-(modern?44:40);
+  let size=Math.round(modern?Math.min(width*0.205,(device.clientHeight||844)*0.145,112):width*0.213);
   el.style.fontSize=size+'px';
   let guard=0;
   while(inner.getBoundingClientRect().width>avail && size>20 && guard++<60){ size-=2; el.style.fontSize=size+'px'; }
