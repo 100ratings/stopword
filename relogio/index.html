@@ -1,0 +1,369 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#12192a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Relógio • Stopword</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,sans-serif;background:#12192a;color:#f5f7ff}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at 10% 15%,#39335b,transparent 55%),radial-gradient(ellipse at 100% 65%,#103e49,transparent 60%),#12192a;min-height:100dvh}
+main{width:min(100%,36rem);margin:auto;padding:calc(env(safe-area-inset-top) + 2rem) max(1.15rem,env(safe-area-inset-right)) calc(7rem + env(safe-area-inset-bottom)) max(1.15rem,env(safe-area-inset-left))}
+h1{font-size:clamp(1.8rem,7vw,2.6rem);margin:0 0 1.2rem;letter-spacing:-.045em}
+.glass{background:linear-gradient(155deg,#ffffff20,#ffffff09 60%);border:1px solid #ffffff35;box-shadow:inset 0 1px #ffffff35,0 12px 40px #0003;border-radius:1.6rem;-webkit-backdrop-filter:blur(19px);backdrop-filter:blur(19px)}
+.card{padding:1.1rem}
+nav{position:fixed;z-index:2;bottom:calc(env(safe-area-inset-bottom) + .75rem);left:50%;transform:translateX(-50%);width:min(calc(100% - 1.5rem),33.7rem);display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.2rem;padding:.35rem}
+nav button{background:transparent;border-color:transparent;font-size:clamp(.63rem,2.8vw,.9rem);padding:.5rem .1rem;min-height:3.3rem}
+nav svg{display:block;margin:0 auto .24rem;width:1.24rem;height:1.24rem;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+nav [aria-pressed=true],.primary{background:#bdf7ec;color:#122c32;border-color:#c9fff1}
+button,input,select{font:inherit;color:inherit}
+button,input,select{min-height:2.75rem;border-radius:.9rem;border:1px solid #ffffff40;background:#ffffff16;padding:.45rem .7rem}
+button{cursor:pointer;font-weight:650}
+button:disabled{opacity:.42;cursor:default}
+select option{background:#222941;color:white}
+form,.actions,.fields,.row{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap}
+form select{flex:1;min-width:8rem}
+.actions{justify-content:center;margin-top:1rem}
+.fields{justify-content:center}
+.fields label{display:grid;gap:.35rem;font-size:.85rem}
+.fields input{width:5rem}
+.row{justify-content:space-between;border-bottom:1px solid #ffffff25;padding:.7rem 0}
+.row:last-child{border-bottom:0}
+.row strong{font-variant-numeric:tabular-nums}
+.zone-time{font-size:1.4rem}
+.display{font-size:clamp(2rem,11vw,4.6rem);font-weight:300;font-variant-numeric:tabular-nums;letter-spacing:-.06em;text-align:center;padding:.9rem 0;white-space:nowrap}
+.detail{color:#d1d9ee;font-size:.84rem;margin-top:.25rem}
+ul,ol{padding:0;margin:.8rem 0 0;list-style:none}
+p{line-height:1.45}
+#notice{margin-bottom:.8rem}
+:focus-visible{outline:2px solid #c9fff1;outline-offset:3px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1 id="heading">Cronômetro</h1>
+<div id="notice" class="glass card" hidden>
+  <strong id="noticeText" role="status"></strong>
+  <button id="dismiss" type="button">Silenciar</button>
+</div>
+<section id="world" class="glass card" hidden>
+  <form id="worldForm"><select id="city" aria-label="Cidade"></select><button type="submit">Adicionar</button></form>
+  <ul id="cities" aria-label="Cidades"></ul>
+</section>
+<section id="alarm" class="glass card" hidden>
+  <form id="alarmForm">
+    <input id="alarmTime" type="time" aria-label="Horário do alarme" required>
+    <button type="submit" class="primary">Adicionar</button>
+  </form>
+  <ul id="alarms" aria-label="Alarmes"></ul>
+  <p class="detail">Os alarmes são de uso único. Mantenha a página aberta e o dispositivo acordado para ouvir o aviso</p>
+</section>
+<section id="stopwatch" class="glass card">
+  <div id="stopReadout" class="display" role="timer" aria-label="Tempo decorrido">00:00,00</div>
+  <div class="actions">
+    <button id="stopToggle" class="primary" type="button">Iniciar</button>
+    <button id="lap" type="button" disabled>Volta</button>
+    <button id="stopReset" type="button" disabled>Zerar</button>
+  </div>
+  <ol id="laps" aria-label="Voltas"></ol>
+</section>
+<section id="timer" class="glass card" hidden>
+  <div id="timerReadout" class="display" role="timer" aria-label="Tempo restante">00:00:00</div>
+  <form id="timerForm" style="display:block">
+    <div class="fields">
+      <label>Horas<input id="hours" type="number" min="0" max="99" value="0" required></label>
+      <label>Minutos<input id="minutes" type="number" min="0" max="59" value="1" required></label>
+      <label>Segundos<input id="seconds" type="number" min="0" max="59" value="0" required></label>
+    </div>
+    <div class="actions">
+      <button id="timerToggle" class="primary" type="submit">Iniciar</button>
+      <button id="timerReset" type="button" disabled>Cancelar</button>
+    </div>
+  </form>
+</section>
+</main>
+<nav class="glass" aria-label="Modos do relógio">
+<button data-mode="world" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>Hora mundial</button>
+<button data-mode="alarm" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="7"/><path d="M12 9v4l3 2M3 7l4-4m10 0 4 4M6 19l-2 2m14-2 2 2"/></svg>Alarmes</button>
+<button data-mode="stopwatch" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="14" r="7"/><path d="M9 3h6m-3 0v4m0 3v4m5-5 2-2"/></svg>Cronômetro</button>
+<button data-mode="timer" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6m-3 0v4m0 2v5"/><circle cx="12" cy="14" r="7"/></svg>Timer</button>
+</nav>
+<script>
+"use strict";
+const el = id => document.getElementById(id);
+const key = "stopword-relogio-v1";
+const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+const majorZones = ["America/Sao_Paulo", "America/New_York", "America/Los_Angeles", "Europe/London", "Europe/Paris", "Asia/Tokyo"];
+const zones = [...new Set([localZone, ...majorZones, ...(Intl.supportedValuesOf?.("timeZone") ?? [])])];
+const fresh = { cities: [...new Set([localZone, "America/New_York", "Europe/London", "Asia/Tokyo"])], alarms: [], stopwatch: { start: null, elapsed: 0, laps: [] }, timer: { end: null, remaining: 0, duration: 0 } };
+let saved = {};
+try { saved = JSON.parse(localStorage.getItem(key)) || {}; } catch {}
+const state = { ...fresh, ...saved };
+const { stopwatch, timer } = state;
+const save = () => { try { localStorage.setItem(key, JSON.stringify(state)); } catch {} };
+const pad = number => String(number).padStart(2, "0");
+function timeLabel(ms, countdown = false) {
+  const whole = countdown ? Math.ceil(ms / 1000) : Math.floor(ms / 1000);
+  const hours = Math.floor(whole / 3600);
+  const minuteSecond = pad(Math.floor(whole / 60) % 60) + ":" + pad(whole % 60);
+  const prefix = countdown || hours ? pad(hours) + ":" : "";
+  return prefix + minuteSecond + (countdown ? "" : "," + pad(Math.floor(ms / 10) % 100));
+}
+const elapsed = () => stopwatch.elapsed + (stopwatch.start === null ? 0 : Math.max(0, Date.now() - stopwatch.start));
+let mode = "stopwatch";
+for (const button of document.querySelectorAll("nav button")) {
+  button.onclick = () => {
+    mode = button.dataset.mode;
+    el("heading").textContent = button.textContent.trim();
+    for (const tab of document.querySelectorAll("nav button")) {
+      const selected = tab === button;
+      tab.setAttribute("aria-pressed", selected);
+      el(tab.dataset.mode).hidden = !selected;
+    }
+    tick();
+  };
+}
+function action(text, handler, label = text) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = text;
+  button.setAttribute("aria-label", label);
+  button.onclick = handler;
+  return button;
+}
+function row() {
+  const item = document.createElement("li");
+  item.className = "row";
+  return item;
+}
+const zoneName = zone => zone.split("/").at(-1).replaceAll("_", " ").replace("Sao Paulo", "São Paulo");
+const worldClocks = new Map();
+for (const zone of zones) el("city").add(new Option(zoneName(zone) + " · " + zone.split("/")[0], zone));
+function worldRows() {
+  el("cities").replaceChildren();
+  worldClocks.clear();
+  for (const zone of state.cities) {
+    const item = row();
+    const title = document.createElement("span");
+    title.textContent = zoneName(zone);
+    const time = document.createElement("strong");
+    time.className = "zone-time";
+    worldClocks.set(zone, { time, format: new Intl.DateTimeFormat("pt-BR", { timeZone: zone, hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }) });
+    item.append(title, time, action("Remover", () => {
+      state.cities = state.cities.filter(value => value !== zone);
+      save();
+      worldRows();
+    }, "Remover " + title.textContent));
+    el("cities").append(item);
+  }
+  for (const option of el("city").options) option.disabled = state.cities.includes(option.value);
+  el("city").selectedIndex = Array.from(el("city").options).findIndex(option => !option.disabled);
+  el("worldForm").querySelector("button").disabled = el("city").selectedIndex < 0;
+  drawWorld();
+}
+function drawWorld() {
+  const now = new Date();
+  for (const { time, format } of worldClocks.values()) time.textContent = format.format(now);
+}
+el("worldForm").onsubmit = event => {
+  event.preventDefault();
+  const zone = el("city").value;
+  if (!zone || state.cities.includes(zone)) return;
+  state.cities.push(zone);
+  save();
+  worldRows();
+};
+
+let audio;
+let ringing = [];
+function enableAudio() {
+  const Audio = window.AudioContext || window.webkitAudioContext;
+  if (!Audio) return;
+  audio ??= new Audio();
+  audio.resume().catch(() => {});
+}
+function silence() {
+  for (const tone of ringing) { try { tone.stop(); } catch {} }
+  ringing = [];
+  el("notice").hidden = true;
+}
+el("dismiss").onclick = silence;
+function alertUser(message) {
+  silence();
+  el("noticeText").textContent = message;
+  el("notice").hidden = false;
+  if (!audio || audio.state !== "running") return;
+  for (let index = 0; index < 12; index++) {
+    const tone = audio.createOscillator();
+    const volume = audio.createGain();
+    const begin = audio.currentTime + index * .28;
+    tone.frequency.value = index % 2 ? 740 : 880;
+    volume.gain.setValueAtTime(.12, begin);
+    volume.gain.exponentialRampToValueAtTime(.001, begin + .2);
+    tone.connect(volume).connect(audio.destination);
+    tone.start(begin);
+    tone.stop(begin + .21);
+    ringing.push(tone);
+  }
+}
+function nextAlarm(time) {
+  const [hours, minutes] = time.split(":").map(Number);
+  const next = new Date();
+  next.setHours(hours, minutes, 0, 0);
+  if (next.getTime() <= Date.now()) next.setDate(next.getDate() + 1);
+  return next.getTime();
+}
+function alarmRows() {
+  el("alarms").replaceChildren();
+  for (const alarm of state.alarms) {
+    const item = row();
+    const time = document.createElement("strong");
+    time.textContent = alarm.time;
+    item.append(time, action(alarm.at ? "Desativar" : "Ativar", () => {
+      enableAudio();
+      alarm.at = alarm.at ? null : nextAlarm(alarm.time);
+      save();
+      alarmRows();
+    }, (alarm.at ? "Desativar " : "Ativar ") + alarm.time), action("Remover", () => {
+      state.alarms = state.alarms.filter(value => value !== alarm);
+      save();
+      alarmRows();
+    }, "Remover alarme das " + alarm.time));
+    el("alarms").append(item);
+  }
+}
+el("alarmForm").onsubmit = event => {
+  event.preventDefault();
+  enableAudio();
+  const time = el("alarmTime").value;
+  state.alarms.push({ time, at: nextAlarm(time) });
+  save();
+  alarmRows();
+};
+
+function stopControls() {
+  const running = stopwatch.start !== null;
+  el("stopToggle").textContent = running ? "Parar" : stopwatch.elapsed ? "Retomar" : "Iniciar";
+  el("lap").disabled = !running;
+  el("stopReset").disabled = running || (!stopwatch.elapsed && !stopwatch.laps.length);
+}
+function lapRows() {
+  el("laps").replaceChildren();
+  for (let index = stopwatch.laps.length - 1; index >= 0; index--) {
+    const item = row();
+    const lap = document.createElement("span");
+    lap.textContent = "Volta " + (index + 1);
+    const duration = document.createElement("strong");
+    duration.textContent = timeLabel(stopwatch.laps[index] - (stopwatch.laps[index - 1] ?? 0));
+    item.append(lap, duration);
+    el("laps").append(item);
+  }
+}
+el("stopToggle").onclick = () => {
+  if (stopwatch.start === null) stopwatch.start = Date.now();
+  else {
+    stopwatch.elapsed = elapsed();
+    stopwatch.start = null;
+  }
+  save();
+  stopControls();
+  tick();
+};
+el("lap").onclick = () => {
+  stopwatch.laps.push(elapsed());
+  save();
+  lapRows();
+};
+el("stopReset").onclick = () => {
+  stopwatch.elapsed = 0;
+  stopwatch.laps = [];
+  save();
+  stopControls();
+  lapRows();
+  tick();
+};
+
+const fields = ["hours", "minutes", "seconds"].map(el);
+function timerControls() {
+  const running = timer.end !== null;
+  const active = running || timer.remaining > 0;
+  for (const field of fields) field.disabled = active;
+  el("timerToggle").textContent = running ? "Pausar" : active ? "Retomar" : "Iniciar";
+  el("timerReset").disabled = !active;
+}
+function resetTimer() {
+  timer.end = null;
+  timer.remaining = 0;
+  save();
+  timerControls();
+}
+el("timerForm").onsubmit = event => {
+  event.preventDefault();
+  enableAudio();
+  if (timer.end !== null) {
+    timer.remaining = Math.max(0, timer.end - Date.now());
+    timer.end = null;
+  } else {
+    if (timer.remaining === 0) {
+      timer.duration = fields.reduce((acc, input) => acc * 60 + Number(input.value), 0) * 1000;
+      if (!timer.duration) {
+        fields[2].setCustomValidity("Escolha uma duração maior que zero");
+        fields[2].reportValidity();
+        fields[2].setCustomValidity("");
+        return;
+      }
+      timer.remaining = timer.duration;
+    }
+    timer.end = Date.now() + timer.remaining;
+  }
+  save();
+  timerControls();
+  tick();
+};
+el("timerReset").onclick = () => { resetTimer(); tick(); };
+if (timer.duration) {
+  const durationSeconds = timer.duration / 1000;
+  fields[0].value = Math.floor(durationSeconds / 3600);
+  fields[1].value = Math.floor(durationSeconds / 60) % 60;
+  fields[2].value = durationSeconds % 60;
+}
+
+function tick() {
+  const now = Date.now();
+  const messages = [];
+  let alarmsChanged = false;
+  for (const alarm of state.alarms) {
+    if (alarm.at === null || now < alarm.at) continue;
+    if (now - alarm.at < 60000) messages.push("Alarme das " + alarm.time);
+    alarm.at = null;
+    alarmsChanged = true;
+  }
+  if (alarmsChanged) { save(); alarmRows(); }
+  if (timer.end !== null && now >= timer.end) {
+    resetTimer();
+    messages.push("O tempo acabou");
+  }
+  if (messages.length) alertUser(messages.join(" · "));
+  if (mode === "world") drawWorld();
+  if (mode === "stopwatch") el("stopReadout").textContent = timeLabel(elapsed());
+  if (mode === "timer") el("timerReadout").textContent = timeLabel(timer.end === null ? timer.remaining : Math.max(0, timer.end - now), true);
+}
+worldRows();
+alarmRows();
+stopControls();
+lapRows();
+timerControls();
+tick();
+setInterval(() => {
+  if (mode !== "stopwatch" || stopwatch.start === null) return;
+  el("stopReadout").textContent = timeLabel(elapsed());
+}, 16);
+setInterval(tick, 200);
+document.addEventListener("visibilitychange", tick);
+</script>
+</body>
+</html>
