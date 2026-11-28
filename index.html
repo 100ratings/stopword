@@ -172,12 +172,12 @@ body{ position:relative; }
 #device.ios-latest{
   --latest-control-size:clamp(68px, 19.5vw, 86px);
   --latest-controls-top:43.5%;
-  --latest-lap-top:calc(var(--latest-controls-top) + var(--clock-y) + var(--latest-control-size) + 18px);
+  --latest-lap-top:calc(var(--latest-controls-top) + var(--clock-y) + var(--latest-control-size) + 18px + var(--laps-y,0px));
   --latest-nav-bottom:calc(max(var(--safe-bottom),8px) + var(--nav-y,0px));
 }
 #device.ios-latest #cl-time{ top:calc(18.9% + var(--clock-y)); }
 #device.ios-latest #cl-controls{
-  top:calc(var(--latest-controls-top) + var(--clock-y));
+  top:calc(var(--latest-controls-top) + var(--clock-y) + var(--controls-y,0px));
   padding:0 calc(clamp(16px,5.4vw,24px) + var(--safe-right)) 0 calc(clamp(16px,5.4vw,24px) + var(--safe-left));
 }
 #device.ios-latest #cl-controls .cl-btn{ width:var(--latest-control-size); height:var(--latest-control-size); }
@@ -337,7 +337,10 @@ body{ position:relative; }
 .pv.android-black .pv-tabs i.sel:before{ border-color:#fff; background:rgba(74,74,77,.95); }
 .pv.android-black .pv-b.go{ background:#3a3a5e; color:#bfbff6; }
 .pv.ios-latest .pv-time{ top:calc(18.9% + var(--pv-y,0px)); font-size:25px; }
-.pv.ios-latest .pv-ctrl{ padding:0 12px; }
+.pv.ios-latest .pv-ctrl{ padding:0 12px; top:calc(43.5% + var(--pv-y,0px) + var(--pv-controls-y,0px)); }
+.pv-rule{ display:none; }
+.pv.ios-latest .pv-rule{ display:block; position:absolute; left:8px; right:8px; top:calc(43.5% + 36px + var(--pv-y,0px) + var(--pv-laps-y,0px)); border-top:1px solid #38383a; }
+#position-controls .slrow + .slrow{ border-top:1px solid #39393d; }
 .pv.ios-latest .pv-tabs{ left:10px; right:10px; bottom:calc(3px + var(--pv-nav-y,0px)); height:20px; border-radius:12px;
   background:rgba(40,40,44,.9); border:0.5px solid rgba(255,255,255,.1); box-shadow:inset 0 .5px 0 rgba(255,255,255,.06); }
 .pv.ios-latest .pv-tabs i:before{ border-color:#e2e2e6; }
@@ -458,13 +461,13 @@ body{ position:relative; }
 "use strict";
 const $ = s => document.querySelector(s);
 const device = $('#device'), R = document.documentElement;
-const VERSION = "2.0.3";
+const VERSION = "2.0.4";
 let remoteVersion = null, updateReloading = false, updateChecking = false, updateStatusKey = 'u_current';
 
 /* ---------------- state ---------------- */
 const DEF = {
   presetWord:'', usePreset:false, skin:'ios', iosStyle:'latest', androidStyle:'grey',
-  glitch:'normal', sound:'none', clockDelay:6, clockY:0, navYLatest:0, navYFlush:0, lang:'en',
+  glitch:'normal', sound:'none', clockDelay:6, clockY:0, navYLatest:0, navYFlush:0, controlsY:0, lapsY:0, lang:'en',
   two:false, twoVal:'', twoMode:'solo', inject:'', injectCount:null, injectValue:''
 };
 let S = Object.assign({}, DEF);
@@ -760,7 +763,11 @@ function applySkin(){
   device.classList.toggle('android-black', S.skin==='android' && (S.androidStyle||'grey')==='black');
   R.style.setProperty('--nav-y', (S[curNavKey()]||0)+'px');
 }
-function applyClockY(){ R.style.setProperty('--clock-y', (S.clockY||0)+'px'); }
+function applyClockY(){
+  R.style.setProperty('--clock-y', (S.clockY||0)+'px');
+  R.style.setProperty('--controls-y', (S.controlsY||0)+'px');
+  R.style.setProperty('--laps-y', (S.lapsY||0)+'px');
+}
 function openStopwatch(word, source='fallback'){
   stopPreviewSfx();
   clockWordSource=source;
@@ -880,6 +887,14 @@ async function checkUpdates(autoApply = false) {
 }
 
 /* ---------------- settings ---------------- */
+function positionLabel(pt, en, es){ return S.lang==='en' ? en : S.lang==='es' ? es : pt; }
+function positionRow(id, label, latestOnly=false){
+  return `<div class="slrow" id="position-${id}" ${latestOnly?'data-latest-position':''}>
+    <div class="top"><label for="offset-${id}">${label}</label><b id="value-${id}">0 px</b></div>
+    <input class="range" type="range" id="offset-${id}" step="1" aria-describedby="value-${id}">
+    <div class="nudge"><button type="button" id="${id}-up">${t('s_up')} 1 px</button><button type="button" id="${id}-down">${t('s_down')} 1 px</button><button type="button" id="${id}-reset">${t('b_reset')}</button></div>
+  </div>`;
+}
 function buildSettings(){
   $('#settings').innerHTML = `
   <div class="set-top"><h2>${t('s_title')}</h2><div class="set-done" id="set-done">${t('a_done')}</div></div>
@@ -934,15 +949,15 @@ function buildSettings(){
 
   <div class="grp">
     <div class="lbl">${t('s_position')}</div>
-    <div class="card">
-      <div class="slrow"><div class="top"><span>${t('s_time')}</span></div><div class="nudge">
-        <button id="ty-up">${t('s_up')}</button><button id="ty-down">${t('s_down')}</button><button id="ty-reset">${t('b_reset')}</button></div></div>
-      <div class="slrow" id="row-navpos"><div class="top"><span>${t('s_navbar')}</span></div><div class="nudge">
-        <button id="ny-up">${t('s_up')}</button><button id="ny-down">${t('s_down')}</button><button id="ny-reset">${t('b_reset')}</button></div></div>
+    <div class="card" id="position-controls">
+      ${positionRow('ny', t('s_navbar'))}
+      ${positionRow('ty', positionLabel('Cronômetro inteiro','Whole stopwatch','Cronómetro completo'))}
+      ${positionRow('cy', positionLabel('Botões do cronômetro','Stopwatch buttons','Botones del cronómetro'),true)}
+      ${positionRow('ly', positionLabel('Linha e voltas','Divider and laps','Separador y vueltas'),true)}
     </div>
     <div class="pvwrap">
       <div class="pv" id="pv">
-        <div class="pv-time">00:00.00</div>
+        <div class="pv-time">00:00.00</div><div class="pv-rule"></div>
         <div class="pv-ctrl"><span class="pv-b lap">Lap</span><span class="pv-mini"></span><span class="pv-fab"></span><span class="pv-b go">Go</span></div>
         <div class="pv-tabs"><i></i><i></i><i class="sel"></i><i></i></div>
       </div>
@@ -976,7 +991,8 @@ function twoRowsVis(){ $('#row-twoval').classList.toggle('hidden', !S.two); $('#
 function styleRowsVis(){
   $('#row-iosstyle').classList.toggle('hidden', S.skin!=='ios');
   $('#row-androidstyle').classList.toggle('hidden', S.skin!=='android');
-  $('#row-navpos').classList.remove('hidden');   /* nav position available on every skin */
+  document.querySelectorAll('[data-latest-position]').forEach(row=>row.classList.toggle('hidden', !isFloating()));
+  syncPositions();
 }
 
 const PV_H = 325, DEV_H = 844;
@@ -987,6 +1003,8 @@ function renderPreview(){
   pv.classList.toggle('ios-latest', S.skin==='ios' && (S.iosStyle||'latest')==='latest');
   const scale = PV_H / (device.clientHeight || DEV_H);
   pv.style.setProperty('--pv-y', ((S.clockY||0)*scale).toFixed(1)+'px');
+  pv.style.setProperty('--pv-controls-y', ((S.controlsY||0)*scale).toFixed(1)+'px');
+  pv.style.setProperty('--pv-laps-y', ((S.lapsY||0)*scale).toFixed(1)+'px');
   pv.style.setProperty('--pv-nav-y', ((S[curNavKey()]||0)*scale).toFixed(1)+'px');
 }
 
@@ -1032,12 +1050,34 @@ function wireSettings(){
   $('#delay').addEventListener('input', e=>{ S.clockDelay=(+e.target.value)/10; $('#delay-v').textContent=S.clockDelay.toFixed(1)+'s'; save(); });
   $('#tgl-two').addEventListener('click', ()=>{ S.two=!S.two; setTgl('tgl-two',S.two); twoRowsVis(); save(); });
   $('#twoval-in').addEventListener('input', e=>{ S.twoVal=e.target.value.replace(/[^0-9]/g,'').slice(0,2); e.target.value=S.twoVal; save(); });
-  $('#ty-up').addEventListener('click', ()=>{ S.clockY=Math.max(-140,(S.clockY||0)-8); applyClockY(); renderPreview(); save(); });
-  $('#ty-down').addEventListener('click', ()=>{ S.clockY=Math.min(140,(S.clockY||0)+8); applyClockY(); renderPreview(); save(); });
-  $('#ty-reset').addEventListener('click', ()=>{ S.clockY=0; applyClockY(); renderPreview(); save(); });
-  $('#ny-up').addEventListener('click', ()=>{ const k=curNavKey(); S[k]=Math.min(160,(S[k]||0)+8); applySkin(); renderPreview(); save(); });
-  $('#ny-down').addEventListener('click', ()=>{ const k=curNavKey(); const min=isFloating()?-80:-40; S[k]=Math.max(min,(S[k]||0)-8); applySkin(); renderPreview(); save(); });
-  $('#ny-reset').addEventListener('click', ()=>{ const k=curNavKey(); S[k]=0; applySkin(); renderPreview(); save(); });
+  for(const item of POSITIONS){
+    const input=$('#offset-'+item.id);
+    const change=value=>{
+      const [min,max]=item.bounds();
+      S[item.key()]=Math.min(max,Math.max(min,value));
+      applySkin(); applyClockY(); syncPositions(); renderPreview(); save();
+    };
+    input.addEventListener('input',()=>change(input.valueAsNumber));
+    $('#'+item.id+'-up').addEventListener('click',()=>change((S[item.key()]||0)+item.up));
+    $('#'+item.id+'-down').addEventListener('click',()=>change((S[item.key()]||0)-item.up));
+    $('#'+item.id+'-reset').addEventListener('click',()=>change(0));
+  }
+}
+const POSITIONS=[
+  {id:'ny', key:curNavKey, bounds:()=>[isFloating()?-80:-40,160], up:1},
+  {id:'ty', key:()=>'clockY', bounds:()=>[-140,140], up:-1},
+  {id:'cy', key:()=>'controlsY', bounds:()=>[-80,80], up:-1},
+  {id:'ly', key:()=>'lapsY', bounds:()=>[-80,80], up:-1}
+];
+function syncPositions(){
+  for(const item of POSITIONS){
+    const input=$('#offset-'+item.id), value=S[item.key()]||0;
+    [input.min,input.max]=item.bounds();
+    input.value=value;
+    $('#value-'+item.id).textContent=(value>0?'+':'')+value+' px';
+    $('#'+item.id+'-up').disabled=value+item.up<input.min || value+item.up>input.max;
+    $('#'+item.id+'-down').disabled=value-item.up<input.min || value-item.up>input.max;
+  }
 }
 function openSettings(){ buildSettings(); $('#settings').classList.add('show'); }
 function closeSettings(){ $('#settings').classList.remove('show'); setTimeout(focusWordInput, 80); }
