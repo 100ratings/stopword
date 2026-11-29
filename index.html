@@ -329,6 +329,12 @@ body{ position:relative; }
 }
 #live-position .range{ width:100%; margin:3px 0; }
 #live-position .nudge button{ padding:4px; }
+#live-position .live-actions{ margin-top:6px; }
+#live-position #live-save{ background:#505055; font-weight:600; }
+#live-position .live-transfer{ display:flex; flex-direction:column; gap:6px; margin-top:8px; }
+#live-position .live-transfer textarea{ width:100%; min-height:72px; resize:vertical; box-sizing:border-box; border:1px solid #ffffff33; border-radius:8px; padding:8px; background:#18181a; color:#fff; font:14px monospace; -webkit-user-select:text; user-select:text; }
+#live-position .live-status{ font-size:12px; text-align:center; color:#ddd; margin-top:5px; overflow-wrap:anywhere; }
+#live-position .live-status:empty{ display:none; }
 </style>
 </head>
 <body>
@@ -447,7 +453,7 @@ body{ position:relative; }
 "use strict";
 const $ = s => document.querySelector(s);
 const device = $('#device'), R = document.documentElement;
-const VERSION = "2.0.7";
+const VERSION = "2.0.8";
 let remoteVersion = null, updateReloading = false, updateChecking = false, updateStatusKey = 'u_current';
 
 /* ---------------- state ---------------- */
@@ -458,7 +464,7 @@ const DEF = {
 };
 let S = Object.assign({}, DEF);
 try{ const raw=localStorage.getItem('stopword'); if(raw) S=Object.assign({}, DEF, JSON.parse(raw)); }catch(_){}
-function save(){ try{ localStorage.setItem('stopword', JSON.stringify(S)); }catch(_){} }
+function save(){ try{ localStorage.setItem('stopword', JSON.stringify(S)); return true; }catch(_){ return false; } }
 
 /* ---------------- inject ---------------- */
 const INJECT_POLL_MS=1000;
@@ -1055,6 +1061,40 @@ const POSITIONS=[
   {id:'ly', label:()=>positionLabel('Linha e voltas','Divider and laps','Separador y vueltas'), key:()=>'lapsY', bounds:()=>[-80,80], up:-1, latestOnly:true}
 ];
 
+/* Portable position presets: only offsets, never the word, Inject or other settings. */
+const POSITION_CODE_PREFIX='STOPWORD-POS-1:';
+const POSITION_LIMITS={navYLatest:[-80,160],navYFlush:[-40,160],clockY:[-140,140],controlsY:[-80,80],lapsY:[-80,80]};
+function positionSnapshot(){
+  return Object.fromEntries(Object.keys(POSITION_LIMITS).map(key=>[key,S[key]||0]));
+}
+function exportPosition(){
+  return POSITION_CODE_PREFIX+JSON.stringify(positionSnapshot());
+}
+function parsePositionCode(text){
+  const code=String(text||'').trim();
+  if(code.length>1000 || !code.startsWith(POSITION_CODE_PREFIX)) return null;
+  try{
+    const data=JSON.parse(code.slice(POSITION_CODE_PREFIX.length));
+    if(!data || typeof data!=='object' || Array.isArray(data)) return null;
+    const result={};
+    for(const [key,[min,max]] of Object.entries(POSITION_LIMITS)){
+      const value=data[key];
+      if(!Object.prototype.hasOwnProperty.call(data,key) || !Number.isInteger(value) || value<min || value>max) return null;
+      result[key]=value;
+    }
+    if(Object.keys(data).length!==Object.keys(POSITION_LIMITS).length) return null;
+    return result;
+  }catch(_){ return null; }
+}
+function importPosition(text){
+  const positions=parsePositionCode(text);
+  if(!positions) return 'invalid';
+  const previous=positionSnapshot();
+  Object.assign(S,positions);
+  if(!save()){ Object.assign(S,previous); return 'error'; }
+  applySkin(); applyClockY();
+  return 'saved';
+}
 function openLivePosition(fromSettings=false){
   const panel=$('#live-position'), clock=$('#clockscreen'), entry=$('#entry');
   const wasOpen=device.classList.contains('clock-open');
@@ -1076,9 +1116,60 @@ function openLivePosition(fromSettings=false){
       <button type="button" id="live-up">${t('s_up')} 1 px</button>
       <button type="button" id="live-down">${t('s_down')} 1 px</button>
       <button type="button" id="live-reset">${t('b_reset')}</button>
-    </div>`;
+    </div>
+    <div class="nudge live-actions">
+      <button type="button" id="live-save">${positionLabel('Salvar','Save','Guardar')}</button>
+      <button type="button" id="live-export">${positionLabel('Exportar','Export','Exportar')}</button>
+      <button type="button" id="live-import">${positionLabel('Importar','Import','Importar')}</button>
+    </div>
+    <div class="live-transfer hidden" id="live-transfer">
+      <textarea id="live-code" rows="3" maxlength="1000" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="${positionLabel('Código de posição','Position code','Código de posición')}"></textarea>
+      <div class="nudge">
+        <button type="button" id="live-transfer-action"></button>
+        <button type="button" id="live-transfer-close">${positionLabel('Fechar','Close','Cerrar')}</button>
+      </div>
+    </div>
+    <div class="live-status" id="live-status" role="status" aria-live="polite"></div>`;
   panel.classList.remove('hidden');
   const part=$('#live-part'), input=$('#live-offset');
+  const transfer=$('#live-transfer'), code=$('#live-code'), transferAction=$('#live-transfer-action');
+  let transferMode='';
+  const status=text=>{ $('#live-status').textContent=text; };
+  const saveError=()=>positionLabel('Não foi possível salvar, tente novamente','Could not save, try again','No se pudo guardar, inténtalo de nuevo');
+  const closeTransfer=()=>{
+    transferMode=''; code.blur(); code.value=''; transfer.classList.add('hidden'); status('');
+  };
+  const openTransfer=mode=>{
+    transferMode=mode; code.readOnly=mode==='export';
+    code.value=mode==='export'?exportPosition():'';
+    code.placeholder=mode==='import'?positionLabel('Cole o código aqui','Paste the code here','Pega el código aquí'):'';
+    transferAction.textContent=mode==='export'?positionLabel('Copiar código','Copy code','Copiar código'):positionLabel('Aplicar ajustes','Apply settings','Aplicar ajustes');
+    transfer.classList.remove('hidden');
+    status(mode==='export'?positionLabel('Copie o código para guardar os ajustes','Copy the code to keep your settings','Copia el código para guardar los ajustes'):'');
+  };
+  $('#live-save').onclick=()=>status(save()?positionLabel('Ajustes salvos ✓','Settings saved ✓','Ajustes guardados ✓'):saveError());
+  $('#live-export').onclick=()=>openTransfer('export');
+  $('#live-import').onclick=()=>openTransfer('import');
+  $('#live-transfer-close').onclick=closeTransfer;
+  transferAction.onclick=async ()=>{
+    if(transferMode==='import'){
+      const result=importPosition(code.value);
+      if(result==='invalid'){ status(positionLabel('Código inválido, nenhum ajuste foi alterado','Invalid code, no settings were changed','Código inválido, no se cambió ningún ajuste')); return; }
+      if(result==='error'){ status(saveError()); return; }
+      closeTransfer(); sync();
+      status(positionLabel('Ajustes importados e salvos ✓','Settings imported and saved ✓','Ajustes importados y guardados ✓'));
+      return;
+    }
+    const value=code.value;
+    let copied=false;
+    try{ if(navigator.clipboard && navigator.clipboard.writeText){ await navigator.clipboard.writeText(value); copied=true; } }catch(_){}
+    if(transferMode!=='export' || code.value!==value) return;
+    if(!copied){
+      code.focus({preventScroll:true}); code.select(); code.setSelectionRange(0,value.length);
+      try{ copied=document.execCommand('copy'); }catch(_){}
+    }
+    status(copied?positionLabel('Código copiado ✓','Code copied ✓','Código copiado ✓'):positionLabel('Selecione e copie o código manualmente','Select and copy the code manually','Selecciona y copia el código manualmente'));
+  };
   const current=()=>choices.find(item=>item.id===part.value);
   const sync=()=>{
     const item=current(), value=S[item.key()]||0, [min,max]=item.bounds();
@@ -1093,6 +1184,8 @@ function openLivePosition(fromSettings=false){
     const item=current(), [min,max]=item.bounds();
     S[item.key()]=Math.min(max,Math.max(min,value));
     applySkin(); applyClockY(); sync(); save();
+    if(transferMode==='export') code.value=exportPosition();
+    status('');
   };
   part.addEventListener('change',sync);
   input.addEventListener('input',()=>change(input.valueAsNumber));
@@ -1100,6 +1193,7 @@ function openLivePosition(fromSettings=false){
   $('#live-down').onclick=()=>change((S[current().key()]||0)-current().up);
   $('#live-reset').onclick=()=>change(0);
   $('#live-done').onclick=()=>{
+    closeTransfer();
     panel.classList.add('hidden');
     clock.inert=false;
     if(!wasOpen){
