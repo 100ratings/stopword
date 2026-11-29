@@ -15,6 +15,6 @@ jobs:
         run: bash ios-wrapper/build.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: Stopword-IPA-fast
-          path: Stopword-v2.0.5-abertura-rapida.ipa
+          name: Stopword-IPA-207
+          path: Stopword-v2.0.7-corrigido.ipa
           if-no-files-found: error

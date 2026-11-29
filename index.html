@@ -93,7 +93,10 @@ body{ position:relative; }
 .cl-lap span{ color:#fff; }
 #device:not(.skin-android) .cl-lap.fast span{ color:#30d158; }
 #device:not(.skin-android) .cl-lap.slow span{ color:#ff453a; }
-#cl-rule{ position:absolute; left:16px; right:16px; top:calc(55.05% + var(--clock-y)); height:1px; background:#38383a; }
+#cl-rule{ position:absolute; left:16px; right:16px; top:calc(55.05% + var(--clock-y)); height:1px; background:#232325; }
+/* iOS lap dividers: same color, thickness and 16px side insets; preserve row geometry. */
+#device:not(.skin-android) .cl-lap{ position:relative; border-bottom-color:transparent; }
+#device:not(.skin-android) .cl-lap::after{ content:""; position:absolute; left:16px; right:16px; bottom:-1px; height:1px; background:#232325; pointer-events:none; }
 
 /* iOS skin chrome */
 #cl-controls{ position:absolute; left:0; right:0; top:calc(43.5% + var(--clock-y)); z-index:4; display:flex;
@@ -444,7 +447,7 @@ body{ position:relative; }
 "use strict";
 const $ = s => document.querySelector(s);
 const device = $('#device'), R = document.documentElement;
-const VERSION = "2.0.5";
+const VERSION = "2.0.7";
 let remoteVersion = null, updateReloading = false, updateChecking = false, updateStatusKey = 'u_current';
 
 /* ---------------- state ---------------- */
@@ -558,25 +561,49 @@ let clRun=false, clStart=0, clElapsed=0, clTick=null, clLaps=[], clLapBase=0, cl
 let clRevealT=null, clGlitchT=null, clUnfreezeT=null;
 let clockWord='MAGIC', clockWordSource='fallback', clockForce='';
 let revealAudioCtx=null, revealAudioBuffer=null, revealAudioBufferKey='', revealAudioSource=null, revealAudioLoading=null;
+let revealAudioGeneration=0, revealAudioFallback=null, revealAudioResume=null;
 let revealPreviewAudio=null;
 function getRevealAudioContext(){
-  if(!revealAudioCtx){ const Ctx=window.AudioContext||window.webkitAudioContext; if(!Ctx) return null; revealAudioCtx=new Ctx(); }
+  if(!revealAudioCtx || revealAudioCtx.state==='closed'){
+    const Ctx=window.AudioContext||window.webkitAudioContext; if(!Ctx) return null;
+    try{ revealAudioCtx=new Ctx(); revealAudioResume=null; }catch(_){ return null; }
+  }
   return revealAudioCtx;
 }
 function warmRevealAudio(){
-  const path=soundPath(); if(!path) return;
-  const ctx=getRevealAudioContext(); if(!ctx) return;
-  if(revealAudioBufferKey===path && revealAudioBuffer) return;
-  if(revealAudioLoading===path) return;
-  revealAudioLoading=path;
-  fetch(path).then(r=>{ if(!r.ok) throw new Error('Audio unavailable'); return r.arrayBuffer(); })
+  const path=soundPath(); if(!path) return Promise.resolve(null);
+  const ctx=getRevealAudioContext(); if(!ctx) return Promise.resolve(null);
+  if(revealAudioBufferKey===path && revealAudioBuffer) return Promise.resolve(revealAudioBuffer);
+  if(revealAudioLoading && revealAudioLoading.path===path && revealAudioLoading.ctx===ctx) return revealAudioLoading.promise;
+  const task={path,ctx,promise:null}; revealAudioLoading=task;
+  task.promise=fetch(path).then(r=>{ if(!r.ok) throw new Error('Audio unavailable'); return r.arrayBuffer(); })
     .then(data=>ctx.decodeAudioData(data.slice(0)))
-    .then(buffer=>{ if(soundPath()===path){ revealAudioBuffer=buffer; revealAudioBufferKey=path; } })
-    .catch(()=>{})
-    .finally(()=>{ if(revealAudioLoading===path) revealAudioLoading=null; });
+    .then(buffer=>{ if(soundPath()===path && revealAudioLoading===task){ revealAudioBuffer=buffer; revealAudioBufferKey=path; } return buffer; })
+    .catch(()=>null)
+    .finally(()=>{ if(revealAudioLoading===task) revealAudioLoading=null; });
+  return task.promise;
+}
+/* Unlock during a real Start/Stop gesture; iOS may also report an interrupted context. */
+function activateRevealAudio(){
+  if(!soundPath()) return;
+  const ctx=getRevealAudioContext();
+  if(ctx && ctx.state!=='running'){
+    try{
+      const resume=ctx.resume(); revealAudioResume=resume;
+      Promise.resolve(resume).catch(()=>{}).finally(()=>{if(revealAudioResume===resume) revealAudioResume=null;});
+    }catch(_){}
+  }
+  warmRevealAudio();
+}
+function cancelRevealSfx(){
+  ++revealAudioGeneration;
+  const s=revealAudioSource; revealAudioSource=null;
+  if(s){s.onended=null;try{s.stop();}catch(_){}try{s.disconnect();}catch(_){}}
+  const a=revealAudioFallback; revealAudioFallback=null;
+  if(a){try{a.pause();a.currentTime=0;}catch(_){}}
 }
 function stopPreviewSfx(){
-  if(revealPreviewAudio){ revealPreviewAudio.pause(); revealPreviewAudio.currentTime=0; revealPreviewAudio=null; }
+  if(revealPreviewAudio){ const a=revealPreviewAudio; revealPreviewAudio=null; try{a.pause();a.currentTime=0;}catch(_){} }
   const button=$('#sound-preview'); if(button){ button.textContent='▶'; button.setAttribute('aria-label','Ouvir efeito'); }
 }
 function previewSfx(){
@@ -585,29 +612,44 @@ function previewSfx(){
   const audio=new Audio(path); audio.preload='auto'; revealPreviewAudio=audio;
   const button=$('#sound-preview'); if(button){ button.textContent='■'; button.setAttribute('aria-label','Parar pré-escuta'); }
   audio.addEventListener('ended',()=>{ if(revealPreviewAudio===audio) stopPreviewSfx(); });
-  const p=audio.play(); if(p && typeof p.catch==='function') p.catch(()=>stopPreviewSfx());
+  try{ const p=audio.play(); if(p && typeof p.catch==='function') p.catch(()=>{if(revealPreviewAudio===audio)stopPreviewSfx();}); }catch(_){if(revealPreviewAudio===audio)stopPreviewSfx();}
 }
-function selectedAudioDurationMs(){
+function selectedAudioDurationMs(ticket){
   const path=soundPath();
-  if(!path || revealAudioBufferKey!==path || !revealAudioBuffer) return CL_GLITCH.normal.ms;
-  return Math.max(80, Math.round(revealAudioBuffer.duration*1000));
+  if(path && revealAudioBufferKey===path && revealAudioBuffer)return Math.max(80,Math.round(revealAudioBuffer.duration*1000));
+  if(ticket?.path===path && Number.isFinite(ticket.media?.duration) && ticket.media.duration>0)return Math.max(80,Math.round(ticket.media.duration*1000));
+  return CL_GLITCH.normal.ms;
 }
-function scheduleRevealSfx(delayMs){
-  const path=soundPath(); if(!path) return;
-  const ctx=getRevealAudioContext(); if(!ctx) return;
-  const when=ctx.currentTime+Math.max(0,delayMs)/1000;
-  const start=buffer=>{
-    if(soundPath()!==path) return;
+function prepareRevealSfx(){
+  cancelRevealSfx();
+  const path=soundPath();
+  if(!path) return null;
+  activateRevealAudio();
+  const ticket={generation:revealAudioGeneration,path,media:null};
+  // Preload an independent media element as a fallback, without playing it yet.
+  try{ticket.media=new Audio(path);ticket.media.preload='auto';ticket.media.load();}catch(_){}
+  return ticket;
+}
+function playRevealSfx(ticket){
+  if(!ticket || ticket.generation!==revealAudioGeneration || soundPath()!==ticket.path) return;
+  const ctx=getRevealAudioContext();
+  if(ctx && ctx.state==='running' && revealAudioBufferKey===ticket.path && revealAudioBuffer){
+    let source=null;
     try{
-      if(revealAudioSource){ revealAudioSource.stop(); revealAudioSource=null; }
-    }catch(_){ }
-    const source=ctx.createBufferSource(); source.buffer=buffer; source.connect(ctx.destination); source.start(when); revealAudioSource=source;
-  };
-  if(ctx.state==='suspended') ctx.resume().catch(()=>{});
-  if(revealAudioBufferKey===path && revealAudioBuffer){ start(revealAudioBuffer); return; }
-  warmRevealAudio();
-  const wait=()=>{ if(revealAudioBufferKey===path && revealAudioBuffer) start(revealAudioBuffer); else if(revealAudioLoading===path) setTimeout(wait,25); };
-  wait();
+      source=ctx.createBufferSource();source.buffer=revealAudioBuffer;source.connect(ctx.destination);
+      source.onended=()=>{if(revealAudioSource===source)revealAudioSource=null;try{source.disconnect();}catch(_){}};
+      revealAudioSource=source;source.start(0);return;
+    }catch(_){if(source){try{source.disconnect();}catch(_){}if(revealAudioSource===source)revealAudioSource=null;}}
+  }
+  // An unavailable or interrupted Web Audio context must not cancel the next effect.
+  const audio=ticket.media;
+  if(!audio)return;
+  revealAudioFallback=audio;
+  audio.addEventListener('ended',()=>{if(revealAudioFallback===audio)revealAudioFallback=null;},{once:true});
+  try{
+    audio.currentTime=0;
+    Promise.resolve(audio.play()).catch(()=>{if(revealAudioFallback===audio)revealAudioFallback=null;});
+  }catch(_){if(revealAudioFallback===audio)revealAudioFallback=null;}
 }
 /* after a reveal settles, hand the stopwatch back so Reset / Start behave normally again */
 function scheduleUnfreeze(ms){ clearTimeout(clUnfreezeT); clUnfreezeT=setTimeout(()=>{ clFrozen=false; clSetButtons(); }, ms); }
@@ -650,7 +692,7 @@ function clockReset(){
   stopPreviewSfx();
   clearInterval(clTick); clTick=null; clearTimeout(clRevealT); clearTimeout(clGlitchT); clearTimeout(clUnfreezeT);
   clRun=false; clElapsed=0; clLaps=[]; clLapBase=0; clFrozen=false;
-  try{ if(revealAudioSource){ revealAudioSource.stop(); revealAudioSource=null; } }catch(_){ revealAudioSource=null; }
+  cancelRevealSfx();
   device.classList.remove('cl-invert');
   $('#cl-time').style.transform=''; $('#cl-time').style.textShadow='';
   $('#cl-inner').style.direction='ltr';
@@ -665,6 +707,8 @@ function clockLap(){
 function clockGo(){
   if(clFrozen) return;
   if(!clRun){
+    clearTimeout(clRevealT); clRevealT=null;
+    cancelRevealSfx(); activateRevealAudio();
     clRun=true; clStart=Date.now();
     clTick=setInterval(clRender, 31);
     clSetButtons(); clRenderLaps();
@@ -682,10 +726,14 @@ function clockGo(){
       if(!wantWord){ scheduleUnfreeze(1600); return; }   /* number only: hand back after a moment */
     }
     const d=Math.max(0, Number(S.clockDelay===undefined?6:S.clockDelay))*1000;
-    if(wantWord) scheduleRevealSfx(d);
-    const effectMs=S.glitch==='effect' ? selectedAudioDurationMs() : null;
+    const ticket=wantWord?prepareRevealSfx():null;
     clearTimeout(clRevealT);
-    clRevealT=setTimeout(()=>clockGlitch(effectMs), d);   /* word reveal, alone or after the forced number */
+    clRevealT=setTimeout(()=>{
+      clRevealT=null;
+      if(wantWord)playRevealSfx(ticket);
+      const effectMs=S.glitch==='effect' ? selectedAudioDurationMs(ticket) : null;
+      clockGlitch(effectMs);
+    }, d);   /* one timer owns both the word reveal and its audio */
   }
 }
 
@@ -980,7 +1028,7 @@ function wireSettings(){
   $('#seg-iosstyle').addEventListener('click', e=>{ const b=e.target.closest('button'); if(!b)return; S.iosStyle=b.dataset.v; selSeg('seg-iosstyle',S.iosStyle); applySkin(); styleRowsVis(); save(); });
   $('#seg-androidstyle').addEventListener('click', e=>{ const b=e.target.closest('button'); if(!b)return; S.androidStyle=b.dataset.v; selSeg('seg-androidstyle',S.androidStyle); applySkin(); save(); });
   $('#seg-glitch').addEventListener('click', e=>{ const b=e.target.closest('button'); if(!b)return; S.glitch=b.dataset.v; selSeg('seg-glitch',S.glitch); save(); });
-  $('#sound-sel').addEventListener('change', e=>{ stopPreviewSfx(); S.sound=e.target.value; save(); warmRevealAudio(); });
+  $('#sound-sel').addEventListener('change', e=>{ stopPreviewSfx(); cancelRevealSfx(); S.sound=e.target.value; save(); activateRevealAudio(); });
   $('#sound-preview').addEventListener('click', previewSfx);
   $('#seg-twomode').addEventListener('click', e=>{ const b=e.target.closest('button'); if(!b)return; S.twoMode=b.dataset.v; selSeg('seg-twomode',S.twoMode); save(); });
   $('#preset-in').addEventListener('input', e=>{

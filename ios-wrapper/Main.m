@@ -1,6 +1,7 @@
 #import <UIKit/UIKit.h>
 #import <WebKit/WebKit.h>
 #import <CommonCrypto/CommonDigest.h>
+#import <math.h>
 
 static NSString *const StoreKey=@"stopword.web.preferences";
 static NSString *const Remote=@"https://100ratings.github.io/stopword/";
@@ -95,15 +96,27 @@ static NSString *BlobHash(NSData *data){
   self.prefetchData=Fetch(url,5);self.prefetchTime=NSDate.date.timeIntervalSince1970;
  });
 }
--(void)webView:(WKWebView*)web didFinishNavigation:(WKNavigation*)nav{
- // The document-start bridge normally reveals the UI before this callback.
- // Fallback for a future web revision without the expected layout.
- if(!self.ready){
-  [web evaluateJavaScript:@"if(window.__stopwordSignalReady)window.__stopwordSignalReady();" completionHandler:nil];
-  dispatch_after(dispatch_time(DISPATCH_TIME_NOW,180*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
-   if(!self.ready)[web evaluateJavaScript:@"!!document.getElementById('device')&&(!document.getElementById('entry')||!document.getElementById('entry').classList.contains('hidden')||document.getElementById('device').classList.contains('clock-open'))" completionHandler:^(id value,NSError *error){if(!error&&[value boolValue]){self.ready=YES;self.cover.hidden=YES;}}];
-  });
+-(NSDictionary*)layoutInsets{
+ UIWindow *window=self.view.window;
+ if(!window||self.view.bounds.size.width<=0||self.view.bounds.size.height<=0)return @{@"valid":@NO};
+ UIEdgeInsets a=self.view.safeAreaInsets,b=window.safeAreaInsets;
+ CGFloat top=MAX(a.top,b.top),right=MAX(a.right,b.right),bottom=MAX(a.bottom,b.bottom),left=MAX(a.left,b.left);
+ // On a visible status bar the zero-inset layout is a transient pre-layout state.
+ UIStatusBarManager *bar=window.windowScene.statusBarManager;
+ if(top<=0&&(!bar||!bar.statusBarHidden))return @{@"valid":@NO};
+ return @{@"valid":@YES,@"top":@(top),@"right":@(right),@"bottom":@(bottom),@"left":@(left)};
+}
+-(void)viewSafeAreaInsetsDidChange{
+ [super viewSafeAreaInsetsDidChange];
+ if(!self.web)return;
+ NSDictionary *i=[self layoutInsets];
+ if([i[@"valid"] boolValue]){
+  NSString *json=String(JSONData(i));
+  [self.web evaluateJavaScript:[NSString stringWithFormat:@"if(window.__stopwordSetInsets)window.__stopwordSetInsets(%@)",json] completionHandler:nil];
  }
+}
+-(void)webView:(WKWebView*)web didFinishNavigation:(WKNavigation*)nav{
+ if(!self.ready)[web evaluateJavaScript:@"if(window.__stopwordSignalReady)window.__stopwordSignalReady();" completionHandler:nil];
 }
 -(void)loadLocal{
  self.ready=NO;self.cover.hidden=NO;
@@ -119,7 +132,17 @@ static NSString *BlobHash(NSData *data){
 -(void)userContentController:(WKUserContentController*)controller didReceiveScriptMessage:(WKScriptMessage*)message replyHandler:(void(^)(id,NSString*))reply{
  if(!message.frameInfo.isMainFrame||![message.body isKindOfClass:NSDictionary.class]){reply(nil,@"Invalid request");return;}
  NSDictionary *p=message.body;NSString *op=p[@"op"];
- if([op isEqual:@"ready"]){self.ready=YES;self.cover.hidden=YES;reply(@{},nil);return;}
+ if([op isEqual:@"insets"]){reply([self layoutInsets],nil);return;}
+ if([op isEqual:@"ready"]){
+  NSDictionary *actual=[self layoutInsets], *reported=p[@"insets"];
+  BOOL valid=[actual[@"valid"] boolValue]&&[reported isKindOfClass:NSDictionary.class];
+  if(valid)for(NSString *key in @[@"top",@"right",@"bottom",@"left"]){
+   if(![reported[key] isKindOfClass:NSNumber.class]||fabs([reported[key] doubleValue]-[actual[key] doubleValue])>.25){valid=NO;break;}
+  }
+  if(valid){self.ready=YES;self.cover.hidden=YES;reply(@{@"accepted":@YES},nil);}
+  else reply(@{@"accepted":@NO,@"insets":actual},nil);
+  return;
+ }
  if([op isEqual:@"save"]){if([p[@"state"] isKindOfClass:NSDictionary.class]){[NSUserDefaults.standardUserDefaults setObject:p[@"state"] forKey:StoreKey];}reply(@{},nil);return;}
  if([op isEqual:@"read"]){NSString *path=p[@"path"];if(!SafePath(path)){reply(nil,@"Invalid path");return;}
   NSURL *file=[self.root URLByAppendingPathComponent:path];
