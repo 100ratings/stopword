@@ -19,13 +19,13 @@ source=html.read_text()
 needle='let done=false;\n  const go=()=>{ if(done) return; done=true; NoSleep.enable(); };'
 assert source.count(needle)==1, 'Expected web wake lock init not found'
 html.write_text(source.replace(needle,'if(window.__stopwordNative)return;\n  '+needle))
-d={'CFBundleDevelopmentRegion':'pt_BR','CFBundleDisplayName':'Stopword','CFBundleExecutable':'Stopword','CFBundleIdentifier':'com.demianmax.stopword','CFBundleInfoDictionaryVersion':'6.0','CFBundleName':'Stopword','CFBundlePackageType':'APPL','CFBundleShortVersionString':version,'CFBundleVersion':'208.1','CFBundleSupportedPlatforms':['iPhoneOS'],'LSRequiresIPhoneOS':True,'MinimumOSVersion':'15.0','UIDeviceFamily':[1],'UIRequiredDeviceCapabilities':['arm64'],'UISupportedInterfaceOrientations':['UIInterfaceOrientationPortrait'],'UIViewControllerBasedStatusBarAppearance':True,'UILaunchScreen':{},'CFBundleIcons':{'CFBundlePrimaryIcon':{'CFBundleIconFiles':['AppIcon60x60'],'UIPrerenderedIcon':False}}}
+d={'CFBundleDevelopmentRegion':'pt_BR','CFBundleDisplayName':'Stopword','CFBundleExecutable':'Stopword','CFBundleIdentifier':'com.demianmax.stopword','CFBundleInfoDictionaryVersion':'6.0','CFBundleName':'Stopword','CFBundlePackageType':'APPL','CFBundleShortVersionString':version,'CFBundleVersion':'209.1','CFBundleSupportedPlatforms':['iPhoneOS'],'LSRequiresIPhoneOS':True,'MinimumOSVersion':'15.0','UIDeviceFamily':[1],'UIRequiredDeviceCapabilities':['arm64'],'UISupportedInterfaceOrientations':['UIInterfaceOrientationPortrait'],'UIViewControllerBasedStatusBarAppearance':True,'UILaunchScreen':{},'CFBundleIcons':{'CFBundlePrimaryIcon':{'CFBundleIconFiles':['AppIcon60x60'],'UIPrerenderedIcon':False}}}
 with (p/'Info.plist').open('wb') as f:plistlib.dump(d,f)
 PY
-xcrun --sdk iphoneos clang -arch arm64 -isysroot "$SDK" -miphoneos-version-min=15.0 -fobjc-arc -fblocks -framework UIKit -framework WebKit -framework Foundation -Wno-deprecated-declarations ios-wrapper/Main.m -o "$APP/Stopword"
+xcrun --sdk iphoneos clang -arch arm64 -isysroot "$SDK" -miphoneos-version-min=15.0 -fobjc-arc -fblocks -framework UIKit -framework WebKit -framework Foundation -framework MediaPlayer -Wno-deprecated-declarations ios-wrapper/Main.m -o "$APP/Stopword"
 codesign --force --sign - --timestamp=none "$APP"
 codesign --verify --deep --strict "$APP"
 file "$APP/Stopword"
 otool -l "$APP/Stopword" | grep -A 6 LC_BUILD_VERSION
-(cd build && zip -qry ../Stopword-v2.0.8-novo-icone.ipa Payload)
-unzip -t Stopword-v2.0.8-novo-icone.ipa
+(cd build && zip -qry ../Stopword-v2.0.9-volume.ipa Payload)
+unzip -t Stopword-v2.0.9-volume.ipa

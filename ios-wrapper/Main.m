@@ -1,5 +1,6 @@
 #import <UIKit/UIKit.h>
 #import <WebKit/WebKit.h>
+#import <MediaPlayer/MediaPlayer.h>
 #import <CommonCrypto/CommonDigest.h>
 #import <math.h>
 
@@ -36,6 +37,7 @@ static NSString *BlobHash(NSData *data){
 }
 @interface StopwordController:UIViewController<WKNavigationDelegate,WKUIDelegate,WKScriptMessageHandlerWithReply>
 @property(nonatomic,strong)WKWebView *web;
+@property(nonatomic,strong)MPVolumeView *volumeView;
 @property(nonatomic,strong)UIView *cover;
 @property(nonatomic,strong)NSURL *root;
 @property(nonatomic,strong)NSURL *bundle;
@@ -75,6 +77,16 @@ static NSString *BlobHash(NSData *data){
  self.web.scrollView.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentNever;
  self.web.scrollView.contentInset=UIEdgeInsetsZero;self.web.scrollView.scrollIndicatorInsets=UIEdgeInsetsZero;self.web.scrollView.bounces=NO;
  self.web.scrollView.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentNever;
+ // Keep a system volume control in the native view hierarchy behind the web UI.
+ // This can suppress the volume HUD on supported iOS versions; do not set system volume
+ // or change the audio session. The web view covers the control, keeping the layout intact.
+ self.volumeView=[[MPVolumeView alloc]initWithFrame:CGRectMake(12,12,180,40)];
+ self.volumeView.showsVolumeSlider=YES;
+ self.volumeView.showsRouteButton=NO;
+ self.volumeView.userInteractionEnabled=NO;
+ self.volumeView.accessibilityElementsHidden=YES;
+ self.volumeView.backgroundColor=UIColor.clearColor;
+ [self.view addSubview:self.volumeView];
  [self.view addSubview:self.web];
  self.cover=[[UIView alloc]initWithFrame:self.view.bounds];self.cover.backgroundColor=UIColor.blackColor;self.cover.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
  [self.view addSubview:self.cover];

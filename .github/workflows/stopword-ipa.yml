@@ -15,6 +15,6 @@ jobs:
         run: bash ios-wrapper/build.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: Stopword-IPA-208-icon
-          path: Stopword-v2.0.8-novo-icone.ipa
+          name: Stopword-IPA-209-volume
+          path: Stopword-v2.0.9-volume.ipa
           if-no-files-found: error

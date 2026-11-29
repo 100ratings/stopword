@@ -1,4 +1,4 @@
-<!DOCTYPE html><html lang="en" style="--nav-y: 0px; --clock-y: 0px;"><head>
+<!DOCTYPE html><html lang="en" style="--nav-y: -3px; --clock-y: 40px; --controls-y: -16px; --laps-y: -15px;"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#000000">
@@ -15,7 +15,10 @@
 :root{
   --sf: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Helvetica Neue", system-ui, sans-serif;
   --roboto: "Roboto", "Google Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --clock-y: 0px;
+  --clock-y: 40px;
+  --nav-y: -3px;
+  --controls-y: -16px;
+  --laps-y: -15px;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
@@ -453,13 +456,13 @@ body{ position:relative; }
 "use strict";
 const $ = s => document.querySelector(s);
 const device = $('#device'), R = document.documentElement;
-const VERSION = "2.0.8";
+const VERSION = "2.0.9";
 let remoteVersion = null, updateReloading = false, updateChecking = false, updateStatusKey = 'u_current';
 
 /* ---------------- state ---------------- */
 const DEF = {
   presetWord:'', usePreset:false, skin:'ios', iosStyle:'latest', androidStyle:'grey',
-  glitch:'normal', sound:'none', clockDelay:6, clockY:0, navYLatest:0, navYFlush:0, controlsY:0, lapsY:0, lang:'en',
+  glitch:'normal', sound:'none', clockDelay:6, clockY:40, navYLatest:-3, navYFlush:0, controlsY:-16, lapsY:-15, lang:'en',
   two:false, twoVal:'', twoMode:'solo', inject:'', injectCount:null, injectValue:''
 };
 let S = Object.assign({}, DEF);
@@ -1191,7 +1194,7 @@ function openLivePosition(fromSettings=false){
   input.addEventListener('input',()=>change(input.valueAsNumber));
   $('#live-up').onclick=()=>change((S[current().key()]||0)+current().up);
   $('#live-down').onclick=()=>change((S[current().key()]||0)-current().up);
-  $('#live-reset').onclick=()=>change(0);
+  $('#live-reset').onclick=()=>change(DEF[current().key()]);
   $('#live-done').onclick=()=>{
     closeTransfer();
     panel.classList.add('hidden');
