@@ -93,7 +93,10 @@ body{ position:relative; }
 .cl-lap span{ color:#fff; }
 #device:not(.skin-android) .cl-lap.fast span{ color:#30d158; }
 #device:not(.skin-android) .cl-lap.slow span{ color:#ff453a; }
-#cl-rule{ position:absolute; left:16px; right:16px; top:calc(55.05% + var(--clock-y)); height:1px; background:#38383a; }
+#cl-rule{ position:absolute; left:16px; right:16px; top:calc(55.05% + var(--clock-y)); height:1px; background:#232325; }
+/* iOS lap dividers: same color, thickness and 16px side insets; preserve row geometry. */
+#device:not(.skin-android) .cl-lap{ position:relative; border-bottom-color:transparent; }
+#device:not(.skin-android) .cl-lap::after{ content:""; position:absolute; left:16px; right:16px; bottom:-1px; height:1px; background:#232325; pointer-events:none; }
 
 /* iOS skin chrome */
 #cl-controls{ position:absolute; left:0; right:0; top:calc(43.5% + var(--clock-y)); z-index:4; display:flex;
@@ -444,7 +447,7 @@ body{ position:relative; }
 "use strict";
 const $ = s => document.querySelector(s);
 const device = $('#device'), R = document.documentElement;
-const VERSION = "2.0.5";
+const VERSION = "2.0.6";
 let remoteVersion = null, updateReloading = false, updateChecking = false, updateStatusKey = 'u_current';
 
 /* ---------------- state ---------------- */
