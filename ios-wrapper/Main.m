@@ -1,6 +1,7 @@
 #import <UIKit/UIKit.h>
 #import <WebKit/WebKit.h>
 #import <MediaPlayer/MediaPlayer.h>
+#import <CoreHaptics/CoreHaptics.h>
 #import <CommonCrypto/CommonDigest.h>
 #import <math.h>
 
@@ -47,6 +48,11 @@ static NSString *BlobHash(NSData *data){
 @property(nonatomic,strong)NSData *prefetchData;
 @property(nonatomic)NSTimeInterval prefetchTime;
 @property(nonatomic,strong)dispatch_queue_t queue;
+// Haptic work runs independently of rendering and Web Audio on one serial queue.
+@property(nonatomic,strong)dispatch_queue_t hapticQueue;
+@property(nonatomic,strong)CHHapticEngine *hapticEngine;
+@property(nonatomic,strong)id<CHHapticPatternPlayer> hapticPlayer;
+@property(nonatomic)BOOL supportsRevealHaptics;
 @property(nonatomic)BOOL updating;
 @property(nonatomic)BOOL ready;
 @end
@@ -56,6 +62,9 @@ static NSString *BlobHash(NSData *data){
  [super viewDidLoad];self.view.backgroundColor=UIColor.blackColor;
  [self startInjectPrefetch];
  self.queue=dispatch_queue_create("com.demianmax.stopword.update",DISPATCH_QUEUE_SERIAL);
+ self.hapticQueue=dispatch_queue_create("com.demianmax.stopword.haptics",DISPATCH_QUEUE_SERIAL);
+ self.supportsRevealHaptics=[CHHapticEngine capabilitiesForHardware].supportsHaptics;
+ if(self.supportsRevealHaptics) [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(revealAppResigning:) name:UIApplicationWillResignActiveNotification object:nil];
  self.bundle=[NSBundle.mainBundle.resourceURL URLByAppendingPathComponent:@"web" isDirectory:YES];
  NSURL *support=[NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject;
  self.storageRoot=[support URLByAppendingPathComponent:@"StopwordWeb/current" isDirectory:YES];
@@ -93,6 +102,65 @@ static NSString *BlobHash(NSData *data){
  UIApplication.sharedApplication.idleTimerDisabled=YES;
  [self loadLocal];
 }
+// All methods touching the engine or player below run on hapticQueue.
+-(BOOL)prepareRevealHapticEngine{
+ if(!self.supportsRevealHaptics)return NO;
+ NSError *error=nil;
+ if(!self.hapticEngine){
+  CHHapticEngine *engine=[[CHHapticEngine alloc] initAndReturnError:&error];
+  if(!engine)return NO;
+  engine.playsHapticsOnly=YES;
+  engine.autoShutdownEnabled=YES;
+  __weak typeof(self) weakSelf=self;
+  __weak CHHapticEngine *weakEngine=engine;
+  void (^invalidate)(void)=^{
+   StopwordController *strongSelf=weakSelf;
+   CHHapticEngine *oldEngine=weakEngine;
+   if(!strongSelf||!oldEngine)return;
+   dispatch_async(strongSelf.hapticQueue,^{
+    if(strongSelf.hapticEngine==oldEngine){strongSelf.hapticPlayer=nil;strongSelf.hapticEngine=nil;}
+   });
+  };
+  engine.stoppedHandler=^(CHHapticEngineStoppedReason reason){invalidate();};
+  engine.resetHandler=^{invalidate();};
+  self.hapticEngine=engine;
+ }
+ if(![self.hapticEngine startAndReturnError:&error]){
+  self.hapticPlayer=nil;self.hapticEngine=nil;return NO;
+ }
+ return YES;
+}
+-(void)stopRevealHapticPlayer{
+ if(self.hapticPlayer){[self.hapticPlayer stopAtTime:CHHapticTimeImmediate error:nil];self.hapticPlayer=nil;}
+}
+-(void)playRevealHapticUntil:(NSTimeInterval)deadline{
+ [self stopRevealHapticPlayer];
+ if(deadline<=NSProcessInfo.processInfo.systemUptime||![self prepareRevealHapticEngine])return;
+ // Never extend the effect if the haptic engine took time to start.
+ NSTimeInterval duration=MIN(30.0,deadline-NSProcessInfo.processInfo.systemUptime);
+ if(duration<0.015)return;
+ NSError *error=nil;
+ CHHapticEventParameter *intensity=[[CHHapticEventParameter alloc] initWithParameterID:CHHapticEventParameterIDHapticIntensity value:0.75f];
+ CHHapticEventParameter *sharpness=[[CHHapticEventParameter alloc] initWithParameterID:CHHapticEventParameterIDHapticSharpness value:0.5f];
+ CHHapticEvent *event=[[CHHapticEvent alloc] initWithEventType:CHHapticEventTypeHapticContinuous parameters:@[intensity,sharpness] relativeTime:0 duration:duration];
+ CHHapticPattern *pattern=[[CHHapticPattern alloc] initWithEvents:@[event] parameters:@[] error:&error];
+ if(!pattern)return;
+ id<CHHapticPatternPlayer> player=[self.hapticEngine createPlayerWithPattern:pattern error:&error];
+ if(player && [player startAtTime:CHHapticTimeImmediate error:&error])self.hapticPlayer=player;
+}
+-(void)cancelRevealHaptics{
+ if(!self.hapticQueue)return;
+ dispatch_async(self.hapticQueue,^{[self stopRevealHapticPlayer];});
+}
+-(void)revealAppResigning:(NSNotification*)notification{
+ if(!self.hapticQueue)return;
+ dispatch_async(self.hapticQueue,^{
+  [self stopRevealHapticPlayer];
+  CHHapticEngine *engine=self.hapticEngine;self.hapticEngine=nil;
+  if(engine)[engine stopWithCompletionHandler:nil];
+ });
+}
+-(void)dealloc{[[NSNotificationCenter defaultCenter] removeObserver:self];}
 -(void)startInjectPrefetch{
  NSDictionary *saved=[NSUserDefaults.standardUserDefaults dictionaryForKey:StoreKey];
  NSString *raw=saved[@"stopword"]; if(![raw isKindOfClass:NSString.class])return;
@@ -131,12 +199,13 @@ static NSString *BlobHash(NSData *data){
  if(!self.ready)[web evaluateJavaScript:@"if(window.__stopwordSignalReady)window.__stopwordSignalReady();" completionHandler:nil];
 }
 -(void)loadLocal{
+ [self cancelRevealHaptics];
  self.ready=NO;self.cover.hidden=NO;
  WKUserContentController *c=self.web.configuration.userContentController;
  [c removeAllUserScripts];
  NSDictionary *saved=[NSUserDefaults.standardUserDefaults dictionaryForKey:StoreKey]?:@{};
  NSString *bridge=[NSString stringWithContentsOfURL:[NSBundle.mainBundle.resourceURL URLByAppendingPathComponent:@"NativeBridge.js"] encoding:NSUTF8StringEncoding error:nil];
- NSString *source=[NSString stringWithFormat:@"window.__stopwordSaved=%@;\n%@",String(JSONData(saved)),bridge?:@""];
+ NSString *source=[NSString stringWithFormat:@"window.__stopwordSaved=%@;window.__stopwordSupportsHaptics=%@;\n%@",String(JSONData(saved)),self.supportsRevealHaptics?@"true":@"false",bridge?:@""];
  [c addUserScript:[[WKUserScript alloc]initWithSource:source injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES]];
  NSURL *url=[self.root URLByAppendingPathComponent:@"index.html"];
  [self.web loadFileURL:url allowingReadAccessToURL:self.root];
@@ -144,6 +213,17 @@ static NSString *BlobHash(NSData *data){
 -(void)userContentController:(WKUserContentController*)controller didReceiveScriptMessage:(WKScriptMessage*)message replyHandler:(void(^)(id,NSString*))reply{
  if(!message.frameInfo.isMainFrame||![message.body isKindOfClass:NSDictionary.class]){reply(nil,@"Invalid request");return;}
  NSDictionary *p=message.body;NSString *op=p[@"op"];
+ if([op isEqual:@"hapticStop"]){[self cancelRevealHaptics];reply(@{},nil);return;}
+ if([op isEqual:@"hapticPrepare"]||[op isEqual:@"hapticPlay"]){
+  // The remote web release may update later; only the bounded native operations are exposed.
+  if(!self.supportsRevealHaptics||UIApplication.sharedApplication.applicationState!=UIApplicationStateActive){reply(@{},nil);return;}
+  if([op isEqual:@"hapticPrepare"]){dispatch_async(self.hapticQueue,^{[self prepareRevealHapticEngine];});reply(@{},nil);return;}
+  NSNumber *ms=p[@"durationMs"];
+  if(![ms isKindOfClass:NSNumber.class]||!isfinite(ms.doubleValue)||ms.doubleValue<=0){reply(nil,@"Invalid haptic duration");return;}
+  NSTimeInterval deadline=NSProcessInfo.processInfo.systemUptime+MIN(30000.0,ms.doubleValue)/1000.0;
+  dispatch_async(self.hapticQueue,^{[self playRevealHapticUntil:deadline];});
+  reply(@{},nil);return;
+ }
  if([op isEqual:@"insets"]){reply([self layoutInsets],nil);return;}
  if([op isEqual:@"ready"]){
   NSDictionary *actual=[self layoutInsets], *reported=p[@"insets"];

@@ -3,6 +3,14 @@
 const native=window.webkit.messageHandlers.stopword;
 const ask=(message)=>native.postMessage(message);
 window.__stopwordNative=true;
+if(window.__stopwordSupportsHaptics===true){
+ const hapticRequest=message=>{try{Promise.resolve(ask(message)).catch(()=>{});}catch(_){}};
+ window.__stopwordHaptics=Object.freeze({
+  prepare:()=>hapticRequest({op:'hapticPrepare'}),
+  play:durationMs=>hapticRequest({op:'hapticPlay',durationMs}),
+  stop:()=>hapticRequest({op:'hapticStop'})
+ });
+}
 let ready=false, firstVersion=true, resolveVisible;
 const visible=new Promise(resolve=>{resolveVisible=resolve;});
 let queued=false, observer=null, insets=null, insetRequest=false;

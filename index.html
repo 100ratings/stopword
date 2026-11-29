@@ -456,13 +456,13 @@ body{ position:relative; }
 "use strict";
 const $ = s => document.querySelector(s);
 const device = $('#device'), R = document.documentElement;
-const VERSION = "2.0.9";
+const VERSION = "2.0.11";
 let remoteVersion = null, updateReloading = false, updateChecking = false, updateStatusKey = 'u_current';
 
 /* ---------------- state ---------------- */
 const DEF = {
   presetWord:'', usePreset:false, skin:'ios', iosStyle:'latest', androidStyle:'grey',
-  glitch:'normal', sound:'none', clockDelay:6, clockY:40, navYLatest:-3, navYFlush:0, controlsY:-16, lapsY:-15, lang:'en',
+  glitch:'normal', sound:'none', vibration:false, clockDelay:6, clockY:40, navYLatest:-3, navYFlush:0, controlsY:-16, lapsY:-15, lang:'en',
   two:false, twoVal:'', twoMode:'solo', inject:'', injectCount:null, injectValue:''
 };
 let S = Object.assign({}, DEF);
@@ -561,7 +561,7 @@ function applyLang(){
 /* ---------------- constants ---------------- */
 const LEET={A:'4',B:'8',E:'3',G:'6',I:'1',O:'0',S:'5',T:'7',Z:'2'};
 const CL_GLITCH={ subtle:{ms:700, shake:2, flips:1, rgb:0}, normal:{ms:1400, shake:4, flips:2, rgb:1}, heavy:{ms:2400, shake:8, flips:4, rgb:2} };
-function leetWord(w){ return Array.from(String(w||'').toUpperCase().replace(/\s+/g,'')).map(c=>LEET[c]||c).join(''); }
+function leetWord(w){ return Array.from(String(w||'').toUpperCase().normalize('NFD').replace(/(\p{Script=Latin})\p{M}+/gu,'$1').normalize('NFC').replace(/\s+/g,'')).map(c=>LEET[c]||c).join(''); }
 function clockGroups(txt){ const arr=Array.from(txt); const n=arr.length; if(!n) return ['00','00','00']; const a=Math.ceil(n/3), b=Math.ceil((n-a)/2); return [arr.slice(0,a).join(''), arr.slice(a,a+b).join(''), arr.slice(a+b).join('')]; }
 function isRTL(s){ return /[\u0590-\u05FF\u0600-\u06FF\u0700-\u074F\u0750-\u077F\u07C0-\u07FF\u08A0-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/.test(String(s||'')); }
 
@@ -660,6 +660,17 @@ function playRevealSfx(ticket){
     Promise.resolve(audio.play()).catch(()=>{if(revealAudioFallback===audio)revealAudioFallback=null;});
   }catch(_){if(revealAudioFallback===audio)revealAudioFallback=null;}
 }
+/* Native-only haptics. The stopwatch does not wait for the bridge or change audio timing. */
+function hasRevealHaptics(){ return !!window.__stopwordHaptics; }
+function prepareRevealHaptics(){
+  if(S.vibration===true && hasRevealHaptics()) window.__stopwordHaptics.prepare();
+}
+function playRevealHaptics(ms){
+  if(S.vibration===true && hasRevealHaptics() && document.visibilityState!=='hidden') window.__stopwordHaptics.play(ms);
+}
+function stopRevealHaptics(){
+  if(hasRevealHaptics()) window.__stopwordHaptics.stop();
+}
 /* after a reveal settles, hand the stopwatch back so Reset / Start behave normally again */
 function scheduleUnfreeze(ms){ clearTimeout(clUnfreezeT); clUnfreezeT=setTimeout(()=>{ clFrozen=false; clSetButtons(); }, ms); }
 
@@ -698,6 +709,7 @@ function clRenderLaps(){
   $('#cl-laps').innerHTML=rows.join(''); clLiveLap();
 }
 function clockReset(){
+  stopRevealHaptics();
   stopPreviewSfx();
   clearInterval(clTick); clTick=null; clearTimeout(clRevealT); clearTimeout(clGlitchT); clearTimeout(clUnfreezeT);
   clRun=false; clElapsed=0; clLaps=[]; clLapBase=0; clFrozen=false;
@@ -718,6 +730,7 @@ function clockGo(){
   if(!clRun){
     clearTimeout(clRevealT); clRevealT=null;
     cancelRevealSfx(); activateRevealAudio();
+    if(!S.two || S.twoMode==='word') prepareRevealHaptics();
     clRun=true; clStart=Date.now();
     clTick=setInterval(clRender, 31);
     clSetButtons(); clRenderLaps();
@@ -736,6 +749,7 @@ function clockGo(){
     }
     const d=Math.max(0, Number(S.clockDelay===undefined?6:S.clockDelay))*1000;
     const ticket=wantWord?prepareRevealSfx():null;
+    if(wantWord) prepareRevealHaptics();
     clearTimeout(clRevealT);
     clRevealT=setTimeout(()=>{
       clRevealT=null;
@@ -769,6 +783,7 @@ function clockGlitch(effectMsOverride){
   const word=leetWord(clockWord||S.presetWord||'MAGIC');
   clFrozen=true;
   const t0=Date.now();
+  playRevealHaptics(cfg.ms);
   const flipAt=[]; for(let i=0;i<cfg.flips;i++) flipAt.push(Math.round(cfg.ms*(i+1)/(cfg.flips+1)));
   let nextFlip=0;
   clearInterval(clTick);
@@ -779,6 +794,7 @@ function clockGlitch(effectMsOverride){
       clearInterval(clGlitchT); clGlitchT=null;
       el2.style.transform=''; el2.style.textShadow='';
       device.classList.remove('cl-invert');
+      stopRevealHaptics();
       paintReveal(word, clockWord);
       scheduleUnfreeze(1600);   /* hand the stopwatch back a moment after the word lands */
       return;
@@ -965,6 +981,8 @@ function buildSettings(){
         <div class="seg" id="seg-glitch"><button data-v="subtle">${t('s_subtle')}</button><button data-v="normal">${t('s_normal')}</button><button data-v="heavy">${t('s_heavy')}</button><button data-v="effect">Efeito</button></div></div>
       <div class="row"><div class="rl-wrap"><div class="rlbl">${S.lang==='pt'?'Efeito sonoro':'Reveal sound'}</div><div class="rsub">${S.lang==='pt'?'Escolha a vinheta da revelação':'Choose the sound played at reveal'}</div></div>
         <div class="sound-pick"><select class="langsel" id="sound-sel">${SOUND_OPTIONS.map(o=>'<option value="'+o[0]+'">'+soundText(o)+'</option>').join('')}</select><button type="button" class="sound-play" id="sound-preview" aria-label="Ouvir efeito">▶</button></div></div>
+      ${hasRevealHaptics()?`<div class="row"><div class="rl-wrap"><div class="rlbl">${positionLabel('Vibração','Vibration','Vibración')}</div><div class="rsub">${positionLabel('Vibrar durante o efeito da revelação','Vibrate during the reveal effect','Vibrar durante el efecto de revelación')}</div></div>
+        <button type="button" class="tgl" id="tgl-vibration" role="switch" aria-label="${positionLabel('Vibração','Vibration','Vibración')}" aria-checked="false" style="border:0;padding:0"></button></div>`:''}
     </div>
   </div>
 
@@ -1020,6 +1038,12 @@ function wireSettings(){
   $('#inject-in').value=S.inject||'';
   $('#delay').value=Math.round((S.clockDelay==null?6:S.clockDelay)*10); $('#delay-v').textContent=(S.clockDelay==null?6:S.clockDelay).toFixed(1)+'s';
   const soundSel=$('#sound-sel'); if(soundSel){ soundSel.value=S.sound||'none'; if(!SOUND_OPTIONS.some(o=>o[0]===soundSel.value)){ S.sound='none'; soundSel.value='none'; save(); } }
+  const vibrationToggle=$('#tgl-vibration');
+  if(vibrationToggle){
+    const syncVibration=()=>{ const on=S.vibration===true; vibrationToggle.classList.toggle('on',on); vibrationToggle.setAttribute('aria-checked',String(on)); };
+    syncVibration();
+    vibrationToggle.addEventListener('click',()=>{ S.vibration=S.vibration!==true; if(!S.vibration)stopRevealHaptics(); syncVibration(); save(); });
+  }
   setTgl('tgl-two', S.two); $('#twoval-in').value=S.twoVal||''; twoRowsVis();
   styleRowsVis();
   $('#settings-position').addEventListener('click', ()=>openLivePosition(true));
@@ -1274,7 +1298,9 @@ const NoSleep=(function(){
 applySkin(); applyClockY();
 clockReset();
 applyLang();
+window.addEventListener('pagehide', stopRevealHaptics);
 document.addEventListener('visibilitychange', ()=>{
+  if(document.visibilityState==='hidden') stopRevealHaptics();
   if(document.visibilityState==='visible' && S.usePreset && !hasPresetWord() && injectUrl()) fetchInjectWord();
 });
 $('#word-in').value = '';
