@@ -456,7 +456,7 @@ body{ position:relative; }
 "use strict";
 const $ = s => document.querySelector(s);
 const device = $('#device'), R = document.documentElement;
-const VERSION = "2.0.9";
+const VERSION = "2.0.10";
 let remoteVersion = null, updateReloading = false, updateChecking = false, updateStatusKey = 'u_current';
 
 /* ---------------- state ---------------- */
@@ -561,7 +561,7 @@ function applyLang(){
 /* ---------------- constants ---------------- */
 const LEET={A:'4',B:'8',E:'3',G:'6',I:'1',O:'0',S:'5',T:'7',Z:'2'};
 const CL_GLITCH={ subtle:{ms:700, shake:2, flips:1, rgb:0}, normal:{ms:1400, shake:4, flips:2, rgb:1}, heavy:{ms:2400, shake:8, flips:4, rgb:2} };
-function leetWord(w){ return Array.from(String(w||'').toUpperCase().replace(/\s+/g,'')).map(c=>LEET[c]||c).join(''); }
+function leetWord(w){ return Array.from(String(w||'').toUpperCase().normalize('NFD').replace(/(\p{Script=Latin})\p{M}+/gu,'$1').normalize('NFC').replace(/\s+/g,'')).map(c=>LEET[c]||c).join(''); }
 function clockGroups(txt){ const arr=Array.from(txt); const n=arr.length; if(!n) return ['00','00','00']; const a=Math.ceil(n/3), b=Math.ceil((n-a)/2); return [arr.slice(0,a).join(''), arr.slice(a,a+b).join(''), arr.slice(a+b).join('')]; }
 function isRTL(s){ return /[\u0590-\u05FF\u0600-\u06FF\u0700-\u074F\u0750-\u077F\u07C0-\u07FF\u08A0-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/.test(String(s||'')); }
 
