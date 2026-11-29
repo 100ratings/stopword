@@ -2,6 +2,42 @@
 'use strict';
 const native=window.webkit.messageHandlers.stopword;
 const ask=(message)=>native.postMessage(message);
+window.__stopwordNative=true;
+let ready=false, firstVersion=true, resolveVisible;
+const visible=new Promise(resolve=>{resolveVisible=resolve;});
+let queued=false, observer=null;
+function signalReady(){
+ if(ready||queued||document.readyState==='loading')return;
+ const device=document.getElementById('device'), entry=document.getElementById('entry');
+ if(!device||!entry||!document.getElementById('stopword-native-layout'))return;
+ // Inject mode hides entry while waiting for a fresh selection: never reveal an empty intermediate screen.
+ if(!device.classList.contains('clock-open')&&entry.classList.contains('hidden'))return;
+ queued=true;
+ const first=()=>{ 
+  if(device.classList.contains('clock-open')&&typeof window.clFit==='function')window.clFit();
+  const r=device.getBoundingClientRect();
+  const finish=()=>{
+   queued=false;
+   if(ready)return;
+   const next=device.getBoundingClientRect();
+   if(!r.width||!r.height||Math.abs(r.width-next.width)>.5||Math.abs(r.height-next.height)>.5){signalReady();return;}
+   if(!device.classList.contains('clock-open')&&entry.classList.contains('hidden'))return;
+   if(device.classList.contains('clock-open')&&typeof window.clFit==='function')window.clFit();
+   ready=true;observer?.disconnect();resolveVisible();
+   ask({op:'ready'}).catch(()=>{});
+  };
+  requestAnimationFrame(finish);
+ };
+ requestAnimationFrame(first);
+}
+window.__stopwordSignalReady=signalReady;
+function monitorReady(){
+ const device=document.getElementById('device'),entry=document.getElementById('entry');
+ if(device&&entry){observer=new MutationObserver(signalReady);observer.observe(device,{attributes:true,attributeFilter:['class']});observer.observe(entry,{attributes:true,attributeFilter:['class']});}
+ signalReady();
+}
+document.addEventListener('DOMContentLoaded',monitorReady,{once:true});
+window.addEventListener('load',signalReady,{once:true});
 try { Object.defineProperty(navigator,'standalone',{value:true,configurable:true}); }catch(_){}
 const cfg=window.__stopwordSaved||{};
 const originalFetch=window.fetch.bind(window);
@@ -21,6 +57,8 @@ window.fetch=async function(input,init){
  const url=new URL(typeof input==='string'?input:(input.url||input.href),location.href);
  if((init?.method||input?.method||'GET').toUpperCase()!=='GET')return originalFetch(input,init);
  if(url.protocol==='file:'&&url.pathname.endsWith('/version.json')){
+   // Startup update check is not on the critical rendering path; the manual button is unchanged.
+   if(firstVersion){firstVersion=false;await Promise.race([visible,new Promise(r=>setTimeout(r,1800))]);await new Promise(r=>setTimeout(r,300));}
    const r=await ask({op:'version'});
    return new Response(r.text,{status:200,headers:{'Content-Type':'application/json'}});
  }

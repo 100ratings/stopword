@@ -23,6 +23,11 @@ static NSData *Fetch(NSString *s,NSTimeInterval timeout){
  }];
  [task resume];if(dispatch_semaphore_wait(sem,dispatch_time(DISPATCH_TIME_NOW,(int64_t)((timeout+1)*NSEC_PER_SEC)))){[task cancel];return nil;}return result;
 }
+static NSString *ReadVersion(NSURL *root){return JSON([NSData dataWithContentsOfURL:[root URLByAppendingPathComponent:@"version.json"]])[@"version"];}
+static NSString *OptimizeHTML(NSString *html){
+ // iOS already disables the idle timer; the web-only hidden looping video is redundant.
+ return [html stringByReplacingOccurrencesOfString:@"let done=false;\n  const go=()=>{ if(done) return; done=true; NoSleep.enable(); };" withString:@"if(window.__stopwordNative)return;\n  let done=false;\n  const go=()=>{ if(done) return; done=true; NoSleep.enable(); };"];
+}
 static NSString *BlobHash(NSData *data){
  NSMutableData *blob=[NSMutableData dataWithData:[[NSString stringWithFormat:@"blob %lu",(unsigned long)data.length] dataUsingEncoding:NSUTF8StringEncoding]];
  unsigned char z=0;[blob appendBytes:&z length:1];[blob appendData:data];
@@ -30,29 +35,38 @@ static NSString *BlobHash(NSData *data){
 }
 @interface StopwordController:UIViewController<WKNavigationDelegate,WKUIDelegate,WKScriptMessageHandlerWithReply>
 @property(nonatomic,strong)WKWebView *web;
+@property(nonatomic,strong)UIView *cover;
 @property(nonatomic,strong)NSURL *root;
 @property(nonatomic,strong)NSURL *bundle;
+@property(nonatomic,strong)NSURL *storageRoot;
+@property(nonatomic,strong)dispatch_group_t prefetchGroup;
+@property(nonatomic,copy)NSString *prefetchPath;
+@property(nonatomic,strong)NSData *prefetchData;
+@property(nonatomic)NSTimeInterval prefetchTime;
 @property(nonatomic,strong)dispatch_queue_t queue;
 @property(nonatomic)BOOL updating;
-@property(nonatomic)BOOL loaded;
+@property(nonatomic)BOOL ready;
 @end
 @implementation StopwordController
 -(UIStatusBarStyle)preferredStatusBarStyle{return UIStatusBarStyleLightContent;}
 -(void)viewDidLoad{
  [super viewDidLoad];self.view.backgroundColor=UIColor.blackColor;
+ [self startInjectPrefetch];
  self.queue=dispatch_queue_create("com.demianmax.stopword.update",DISPATCH_QUEUE_SERIAL);
  self.bundle=[NSBundle.mainBundle.resourceURL URLByAppendingPathComponent:@"web" isDirectory:YES];
  NSURL *support=[NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject;
- self.root=[support URLByAppendingPathComponent:@"StopwordWeb/current" isDirectory:YES];
+ self.storageRoot=[support URLByAppendingPathComponent:@"StopwordWeb/current" isDirectory:YES];
+ self.root=self.storageRoot;
  NSFileManager *fm=NSFileManager.defaultManager;
  [fm createDirectoryAtURL:self.root.URLByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:nil];
  NSURL *last=[self.root.URLByDeletingLastPathComponent URLByAppendingPathComponent:@"previous" isDirectory:YES];
  if(![fm fileExistsAtPath:[self.root URLByAppendingPathComponent:@"index.html"].path]){
   [fm removeItemAtURL:self.root error:nil];
   if([fm fileExistsAtPath:[last URLByAppendingPathComponent:@"index.html"].path])[fm moveItemAtURL:last toURL:self.root error:nil];
-  else [fm copyItemAtURL:self.bundle toURL:self.root error:nil];
+  // First launch uses the signed bundle directly, avoiding a synchronous copy of every asset.
  }
- if(![fm fileExistsAtPath:[self.root URLByAppendingPathComponent:@"index.html"].path])self.root=self.bundle;
+ NSString *installed=ReadVersion(self.root), *bundled=ReadVersion(self.bundle);
+ if(![fm fileExistsAtPath:[self.root URLByAppendingPathComponent:@"index.html"].path]||!installed.length||!bundled.length||[installed compare:bundled options:NSNumericSearch]!=NSOrderedDescending)self.root=self.bundle;
  WKWebViewConfiguration *cfg=[WKWebViewConfiguration new];cfg.allowsInlineMediaPlayback=YES;cfg.mediaTypesRequiringUserActionForPlayback=WKAudiovisualMediaTypeNone;
  [cfg.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"stopword"];
  self.web=[[WKWebView alloc]initWithFrame:self.view.bounds configuration:cfg];self.web.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
@@ -60,12 +74,39 @@ static NSString *BlobHash(NSData *data){
  self.web.scrollView.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentNever;
  self.web.scrollView.contentInset=UIEdgeInsetsZero;self.web.scrollView.scrollIndicatorInsets=UIEdgeInsetsZero;self.web.scrollView.bounces=NO;
  self.web.scrollView.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentNever;
- [self.view addSubview:self.web];self.web.alpha=0;
+ [self.view addSubview:self.web];
+ self.cover=[[UIView alloc]initWithFrame:self.view.bounds];self.cover.backgroundColor=UIColor.blackColor;self.cover.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
+ [self.view addSubview:self.cover];
  UIApplication.sharedApplication.idleTimerDisabled=YES;
+ [self loadLocal];
 }
--(void)viewDidLayoutSubviews{[super viewDidLayoutSubviews];if(!self.loaded){self.loaded=YES;[self loadLocal];}}
--(void)webView:(WKWebView*)web didFinishNavigation:(WKNavigation*)nav{self.web.alpha=1;}
+-(void)startInjectPrefetch{
+ NSDictionary *saved=[NSUserDefaults.standardUserDefaults dictionaryForKey:StoreKey];
+ NSString *raw=saved[@"stopword"]; if(![raw isKindOfClass:NSString.class])return;
+ NSDictionary *settings=JSON([raw dataUsingEncoding:NSUTF8StringEncoding]);if(![settings isKindOfClass:NSDictionary.class]||![settings[@"usePreset"] boolValue])return;
+ NSString *preset=[settings[@"presetWord"] isKindOfClass:NSString.class]?[settings[@"presetWord"] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]:@"";
+ NSString *inject=[settings[@"inject"] isKindOfClass:NSString.class]?[settings[@"inject"] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]:@"";
+ if(preset.length||!inject.length)return;
+ NSMutableCharacterSet *allowed=[NSCharacterSet.alphanumericCharacterSet mutableCopy];[allowed addCharactersInString:@"-_.~"];
+ NSString *path=[NSString stringWithFormat:@"/_w/%@/selection",[inject stringByAddingPercentEncodingWithAllowedCharacters:allowed]];
+ self.prefetchPath=path;self.prefetchGroup=dispatch_group_create();
+ NSString *url=[NSString stringWithFormat:@"https://11z.co%@?_=%lld",path,(long long)(NSDate.date.timeIntervalSince1970*1000)];
+ dispatch_group_async(self.prefetchGroup,dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
+  self.prefetchData=Fetch(url,5);self.prefetchTime=NSDate.date.timeIntervalSince1970;
+ });
+}
+-(void)webView:(WKWebView*)web didFinishNavigation:(WKNavigation*)nav{
+ // The document-start bridge normally reveals the UI before this callback.
+ // Fallback for a future web revision without the expected layout.
+ if(!self.ready){
+  [web evaluateJavaScript:@"if(window.__stopwordSignalReady)window.__stopwordSignalReady();" completionHandler:nil];
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW,180*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
+   if(!self.ready)[web evaluateJavaScript:@"!!document.getElementById('device')&&(!document.getElementById('entry')||!document.getElementById('entry').classList.contains('hidden')||document.getElementById('device').classList.contains('clock-open'))" completionHandler:^(id value,NSError *error){if(!error&&[value boolValue]){self.ready=YES;self.cover.hidden=YES;}}];
+  });
+ }
+}
 -(void)loadLocal{
+ self.ready=NO;self.cover.hidden=NO;
  WKUserContentController *c=self.web.configuration.userContentController;
  [c removeAllUserScripts];
  NSDictionary *saved=[NSUserDefaults.standardUserDefaults dictionaryForKey:StoreKey]?:@{};
@@ -78,13 +119,22 @@ static NSString *BlobHash(NSData *data){
 -(void)userContentController:(WKUserContentController*)controller didReceiveScriptMessage:(WKScriptMessage*)message replyHandler:(void(^)(id,NSString*))reply{
  if(!message.frameInfo.isMainFrame||![message.body isKindOfClass:NSDictionary.class]){reply(nil,@"Invalid request");return;}
  NSDictionary *p=message.body;NSString *op=p[@"op"];
+ if([op isEqual:@"ready"]){self.ready=YES;self.cover.hidden=YES;reply(@{},nil);return;}
  if([op isEqual:@"save"]){if([p[@"state"] isKindOfClass:NSDictionary.class]){[NSUserDefaults.standardUserDefaults setObject:p[@"state"] forKey:StoreKey];}reply(@{},nil);return;}
  if([op isEqual:@"read"]){NSString *path=p[@"path"];if(!SafePath(path)){reply(nil,@"Invalid path");return;}
-  NSData *data=[NSData dataWithContentsOfURL:[self.root URLByAppendingPathComponent:path]];if(!data){reply(nil,@"Not found");return;}
-  reply(@{@"base64":[data base64EncodedStringWithOptions:0],@"mime":Mime(path)},nil);return;}
+  NSURL *file=[self.root URLByAppendingPathComponent:path];
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{NSData *data=[NSData dataWithContentsOfURL:file];NSString *encoded=[data base64EncodedStringWithOptions:0];dispatch_async(dispatch_get_main_queue(),^{if(encoded)reply(@{@"base64":encoded,@"mime":Mime(path)},nil);else reply(nil,@"Not found");});});return;}
  if([op isEqual:@"version"]||[op isEqual:@"inject"]){
   NSString *url=[op isEqual:@"version"]?[NSString stringWithFormat:@"%@version.json?check=%lld",Remote,(long long)(NSDate.date.timeIntervalSince1970*1000)]:p[@"url"];
   NSURL *u=[NSURL URLWithString:url];if(![op isEqual:@"version"]&&(![u.scheme isEqual:@"https"]||![u.host isEqual:@"11z.co"]||![u.path hasPrefix:@"/_w/"]||![u.path hasSuffix:@"/selection"])){reply(nil,@"Invalid URL");return;}
+  if([op isEqual:@"inject"]&&self.prefetchGroup&&[u.path isEqual:[self.prefetchPath stringByRemovingPercentEncoding]]){
+   dispatch_group_t group=self.prefetchGroup;self.prefetchGroup=nil;
+   dispatch_group_notify(group,dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
+    NSData *data=self.prefetchData; NSTimeInterval age=NSDate.date.timeIntervalSince1970-self.prefetchTime;
+    if(age>1.0)data=Fetch(url,5); // never return an older persisted selection
+    dispatch_async(dispatch_get_main_queue(),^{if(data&&String(data))reply(@{@"text":String(data)},nil);else reply(nil,@"Offline");});
+   });return;
+  }
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{NSData *data=Fetch(url,5);dispatch_async(dispatch_get_main_queue(),^{if(data&&String(data))reply(@{@"text":String(data)},nil);else reply(nil,@"Offline");});});return;
  }
  reply(nil,@"Unknown operation");
@@ -104,7 +154,7 @@ static NSString *BlobHash(NSData *data){
 }
 -(void)stage:(NSString*)version{
  if(self.updating||![version isKindOfClass:NSString.class]||![version rangeOfString:@"^[0-9]+\\.[0-9]+\\.[0-9]+$" options:NSRegularExpressionSearch].length)return;
- self.updating=YES;NSURL *current=self.root;
+ self.updating=YES;NSURL *current=self.storageRoot;
  dispatch_async(self.queue,^{
   BOOL ok=NO;NSFileManager *fm=NSFileManager.defaultManager;
   NSURL *parent=current.URLByDeletingLastPathComponent;NSURL *stage=[parent URLByAppendingPathComponent:@"staging" isDirectory:YES];NSURL *previous=[parent URLByAppendingPathComponent:@"previous" isDirectory:YES];
@@ -125,14 +175,19 @@ static NSString *BlobHash(NSData *data){
    }
    NSDictionary *v=JSON([NSData dataWithContentsOfURL:[stage URLByAppendingPathComponent:@"version.json"]]);
    NSString *html=String([NSData dataWithContentsOfURL:[stage URLByAppendingPathComponent:@"index.html"]]);
-   if(all&&[v[@"version"] isEqual:version]&&[html containsString:version]&&[html containsString:@"</html>"]&&![current isEqual:self.bundle]){
-    [fm removeItemAtURL:previous error:nil];
-    if([fm moveItemAtURL:current toURL:previous error:nil]){
-     ok=[fm moveItemAtURL:stage toURL:current error:nil];if(!ok)[fm moveItemAtURL:previous toURL:current error:nil];
+   if(all&&[v[@"version"] isEqual:version]&&[html containsString:version]&&[html containsString:@"</html>"]){
+    // Validate the exact release before applying the native-only startup optimization.
+    NSString *optimized=OptimizeHTML(html);
+    if([optimized writeToURL:[stage URLByAppendingPathComponent:@"index.html"] atomically:YES encoding:NSUTF8StringEncoding error:nil]){
+     [fm removeItemAtURL:previous error:nil];
+     BOOL existed=[fm fileExistsAtPath:current.path];
+     if(!existed||[fm moveItemAtURL:current toURL:previous error:nil]){
+      ok=[fm moveItemAtURL:stage toURL:current error:nil];if(!ok&&existed)[fm moveItemAtURL:previous toURL:current error:nil];
+     }
     }
    }
   }
-  [fm removeItemAtURL:stage error:nil];dispatch_async(dispatch_get_main_queue(),^{self.updating=NO;if(ok)[self loadLocal];else [self.web evaluateJavaScript:@"try{updateReloading=false;updateStatusKey='u_error';updateVersionUI()}catch(_){}" completionHandler:nil];});
+  [fm removeItemAtURL:stage error:nil];dispatch_async(dispatch_get_main_queue(),^{self.updating=NO;if(ok){self.root=current;[self loadLocal];}else [self.web evaluateJavaScript:@"try{updateReloading=false;updateStatusKey='u_error';updateVersionUI()}catch(_){}" completionHandler:nil];});
  });
 }
 @end
